@@ -21,13 +21,16 @@ public static class InternalPages
         <title>{0}</title><style>
         body{{margin:0;background:#202124;color:#e8eaed;font:15px 'Segoe UI',sans-serif}}
         main{{max-width:760px;margin:0 auto;padding:12vh 24px 48px}}
-        h1{{font-weight:300;font-size:28px;margin:0 0 24px}} h2{{font-size:13px;font-weight:600;color:#9aa0a6;text-transform:uppercase;margin:36px 0 12px}}
-        form{{display:flex}} input{{flex:1;background:#303134;color:#e8eaed;border:1px solid #5f6368;border-radius:24px;padding:12px 20px;font:16px 'Segoe UI';outline:none}}
-        input:focus{{border-color:#8ab4f8}}
-        .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}}
-        .tile{{display:block;background:#303134;border-radius:10px;padding:12px;color:#e8eaed;text-decoration:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}
-        .tile:hover,.row:hover{{background:#3c4043}} .tile b{{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:6px;background:#8ab4f8;color:#202124;margin-right:8px}}
-        .row{{display:flex;gap:12px;padding:8px 10px;border-radius:8px;color:#e8eaed;text-decoration:none}}
+        h1{{font-weight:300;font-size:30px;margin:0 0 24px;letter-spacing:.5px}} h1 i{{font-style:normal;color:#8ab4f8}}
+        h2{{font-size:12px;font-weight:600;letter-spacing:.8px;color:#9aa0a6;text-transform:uppercase;margin:40px 0 12px}}
+        form{{display:flex}} input{{flex:1;background:#303134;color:#e8eaed;border:1px solid #3c4043;border-radius:24px;padding:13px 22px;font:16px 'Segoe UI';outline:none;box-shadow:0 1px 6px #0006;transition:border-color .15s,background .15s}}
+        input:hover{{background:#35363a}} input:focus{{border-color:#8ab4f8;background:#303134}} input::placeholder{{color:#80868b}}
+        .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}}
+        .tile{{display:flex;align-items:center;background:#292a2d;border:1px solid #3c4043;border-radius:12px;padding:12px;color:#e8eaed;text-decoration:none;transition:background .15s,border-color .15s,transform .15s}}
+        .tile span{{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}}
+        .tile:hover{{background:#35363a;border-color:#5f6368;transform:translateY(-1px)}} .row:hover{{background:#2d2e31}}
+        .tile b{{flex:none;display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:8px;background:#8ab4f8;color:#202124;margin-right:10px}}
+        .row{{display:flex;gap:12px;padding:9px 12px;border-radius:8px;color:#e8eaed;text-decoration:none;transition:background .15s}}
         .row span{{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}} .t{{color:#9aa0a6;min-width:90px}} .h{{color:#9aa0a6;margin-left:auto;padding-left:12px}}
         .muted{{color:#9aa0a6}}
         </style></head><body><main>
@@ -37,7 +40,7 @@ public static class InternalPages
     {
         var sb = new StringBuilder();
         sb.AppendFormat(Head, "Nueva pestaña");
-        sb.Append("<h1>Navegador</h1>");
+        sb.Append("<h1><i>✦</i> Astro</h1>");
         AppendSearch(sb, searchUrl);
 
         if (data.Bookmarks.Count > 0)
@@ -45,7 +48,7 @@ public static class InternalPages
             sb.Append("<h2>Favoritos</h2><div class=\"grid\">");
             foreach (var b in data.Bookmarks)
                 if (SafeHref(b.Url) is { } href)
-                    sb.Append($"<a class=\"tile\" href=\"{href}\" title=\"{Enc(b.Url)}\"><b>{Enc(Initial(b.Title, b.Url))}</b>{Enc(b.Title)}</a>");
+                    sb.Append($"<a class=\"tile\" href=\"{href}\" title=\"{Enc(b.Url)}\"><b>{Enc(Initial(b.Title, b.Url))}</b><span>{Enc(b.Title)}</span></a>");
             sb.Append("</div>");
         }
 
@@ -104,7 +107,7 @@ public static class InternalPages
             }
         }
         if (SafeHref(action) is not { } safeAction) return;
-        sb.Append($"<form action=\"{safeAction}\" method=\"get\">{hidden}<input name=\"{Enc(field)}\" placeholder=\"Buscar o escribir una dirección arriba\" autofocus autocomplete=\"off\"></form>");
+        sb.Append($"<form action=\"{safeAction}\" method=\"get\">{hidden}<input name=\"{Enc(field)}\" placeholder=\"Buscar en la web\" autofocus autocomplete=\"off\"></form>");
     }
 
     private static void AppendRow(StringBuilder sb, HistoryEntry h, string time)

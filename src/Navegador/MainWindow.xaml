@@ -7,6 +7,9 @@
     <Window.Resources>
         <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
         <SolidColorBrush x:Key="ToolbarBrush" Color="#35363A"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#8AB4F8"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#9AA0A6"/>
+        <SolidColorBrush x:Key="HoverBrush" Color="#3C4043"/>
 
         <Style TargetType="ContextMenu">
             <Setter Property="Foreground" Value="#E8EAED"/>
@@ -14,7 +17,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border Background="#292A2D" BorderBrush="#3C4043" BorderThickness="1" CornerRadius="6" Padding="4">
+                        <Border Background="#292A2D" BorderBrush="#3C4043" BorderThickness="1" CornerRadius="8" Padding="4">
                             <ItemsPresenter/>
                         </Border>
                     </ControlTemplate>
@@ -25,7 +28,79 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
-                        <Border Height="1" Margin="8,4" Background="#3C4043"/>
+                        <Border Height="1" Margin="10,4" Background="#3C4043"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Ítems de menú oscuros: tilde, atajo a la derecha, flecha y submenú con el mismo fondo (el de Windows es claro). -->
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#E8EAED"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="4,0,10,0" MinHeight="30" MinWidth="230">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="26"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="check" Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="12"
+                                           Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="Hidden"/>
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center" Margin="0,6"/>
+                                <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{StaticResource MutedBrush}"
+                                           FontSize="12" Margin="28,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="arrow" Grid.Column="3" Text="&#xE76C;" FontFamily="{StaticResource Icons}" FontSize="10"
+                                           Foreground="{StaticResource MutedBrush}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                           Visibility="Collapsed"/>
+                                <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="6" VerticalOffset="-5"
+                                       AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"
+                                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <Border Background="#292A2D" BorderBrush="#3C4043" BorderThickness="1" CornerRadius="8" Padding="4">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="520">
+                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="Role" Value="SubmenuHeader">
+                                <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#80868B"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ToolTip">
+            <Setter Property="Foreground" Value="#E8EAED"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Background="#3C4043" BorderBrush="#5F6368" BorderThickness="1" CornerRadius="6" Padding="9,5" MaxWidth="380">
+                            <ContentPresenter>
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -48,7 +123,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="#3C4043"/>
+                                <Setter TargetName="b" Property="Background" Value="{StaticResource HoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#4A4D51"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#5F6368"/>
@@ -82,7 +160,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid>
+    <Grid Background="#202124">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -105,7 +183,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border x:Name="tab" Width="200" Height="34" Margin="0,0,2,0" CornerRadius="8,8,0,0" Padding="10,0,4,0"
+                            <Border x:Name="tab" Width="210" Height="34" Margin="0,0,2,0" CornerRadius="8,8,0,0" Padding="10,0,4,0"
                                     Background="Transparent" Cursor="Hand" ToolTip="{Binding Title}"
                                     MouseLeftButtonDown="Tab_MouseDown" MouseUp="Tab_MouseUp">
                                 <Border.ContextMenu>
@@ -125,8 +203,23 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <Image Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center"
-                                           Source="{Binding FaviconUri, TargetNullValue={x:Null}}"/>
+                                    <Grid Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <!-- Sin favicon (todavía cargando o el sitio no tiene): un globo, no un hueco -->
+                                        <TextBlock Text="&#xE774;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#80868B"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding FaviconUri}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Image Source="{Binding FaviconUri, TargetNullValue={x:Null}}"/>
+                                    </Grid>
                                     <TextBlock x:Name="title" Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center" Foreground="#BDC1C6"/>
                                     <TextBlock Grid.Column="2" Text="&#xE708;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="4,0"
@@ -147,6 +240,10 @@
                                 </Grid>
                             </Border>
                             <DataTemplate.Triggers>
+                                <Trigger SourceName="tab" Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="tab" Property="Background" Value="#2D2E31"/>
+                                    <Setter TargetName="title" Property="Foreground" Value="#E8EAED"/>
+                                </Trigger>
                                 <DataTrigger Binding="{Binding IsActive}" Value="True">
                                     <Setter TargetName="tab" Property="Background" Value="{DynamicResource ToolbarBrush}"/>
                                     <Setter TargetName="title" Property="Foreground" Value="#E8EAED"/>
@@ -168,25 +265,57 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
+            <Border Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom" Background="#2A2B2E"/>
             <StackPanel Orientation="Horizontal" Margin="6,4">
                 <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Atrás (Alt+←)" Click="Back_Click"/>
                 <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" ToolTip="Adelante (Alt+→)" Click="Forward_Click"/>
                 <Button x:Name="ReloadButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Recargar (F5)" Click="Reload_Click"/>
             </StackPanel>
-            <Border Grid.Column="1" Background="#202124" CornerRadius="15" Margin="4,5" Padding="12,0,2,0">
+            <Border Grid.Column="1" CornerRadius="16" Margin="4,5" Padding="12,0,2,0" BorderThickness="1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="#202124"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#28292C"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="Background" Value="#202124"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <DockPanel LastChildFill="True">
                     <Button x:Name="StarButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE734;"
                             Width="28" Height="28" ToolTip="Agregar a favoritos (Ctrl+D)" Click="Star_Click"/>
                     <TextBlock x:Name="LockIcon" DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" FontSize="12"
-                               VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#9AA0A6" Cursor="Hand"
+                               VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" Cursor="Hand"
                                Background="Transparent" MouseLeftButtonUp="Lock_Click"/>
-                    <TextBox x:Name="Address" Background="Transparent" Foreground="#E8EAED" BorderThickness="0" CaretBrush="#E8EAED"
-                             VerticalContentAlignment="Center" Height="30" FontSize="14"
-                             KeyDown="Address_KeyDown" GotKeyboardFocus="Address_GotFocus" PreviewMouseLeftButtonDown="Address_PreviewMouseDown"/>
+                    <Grid>
+                        <TextBlock Text="Buscá o escribí una dirección" Foreground="#80868B" FontSize="14" Margin="2,0,0,0"
+                                   VerticalAlignment="Center" IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=Address}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBox x:Name="Address" Background="Transparent" Foreground="#E8EAED" BorderThickness="0" CaretBrush="#E8EAED"
+                                 SelectionBrush="#8AB4F8" VerticalContentAlignment="Center" Height="30" FontSize="14"
+                                 KeyDown="Address_KeyDown" GotKeyboardFocus="Address_GotFocus" PreviewMouseLeftButtonDown="Address_PreviewMouseDown"/>
+                    </Grid>
                 </DockPanel>
             </Border>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,4,8,4">
-                <Button x:Name="MeetingButton" Style="{StaticResource IconButton}" Content="&#xE720;" Click="Meeting_Click"/>
+                <!-- Extensiones: el traductor de reuniones (micrófono virtual) vive acá adentro, no suelto en la barra -->
+                <Button x:Name="ExtensionsButton" Style="{StaticResource IconButton}" Content="&#xEA86;" Click="Extensions_Click"/>
                 <Button x:Name="MenuButton" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="Menú" Click="Menu_Click"/>
             </StackPanel>
         </Grid>
@@ -236,9 +365,10 @@
         </Grid>
 
         <!-- Estado: lo que hace liviano al navegador, a la vista -->
-        <DockPanel x:Name="StatusBar" Grid.Row="4" Background="#202124" LastChildFill="False">
-            <TextBlock x:Name="MemoryText" DockPanel.Dock="Left" Margin="10,3" Foreground="#9AA0A6" VerticalAlignment="Center"/>
-            <TextBlock x:Name="MeetingText" DockPanel.Dock="Left" Margin="10,3" VerticalAlignment="Center"
+        <DockPanel x:Name="StatusBar" Grid.Row="4" Background="#202124" LastChildFill="False" TextElement.FontSize="12">
+            <Border DockPanel.Dock="Top" Height="1" Background="#2A2B2E"/>
+            <TextBlock x:Name="MemoryText" DockPanel.Dock="Left" Margin="10,4" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="MeetingText" DockPanel.Dock="Left" Margin="10,4" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
             <TextBlock x:Name="HintText" DockPanel.Dock="Left" Margin="10,3" Foreground="Orange" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>

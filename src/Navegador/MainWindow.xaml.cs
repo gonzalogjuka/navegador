@@ -376,7 +376,7 @@ public partial class MainWindow : Window
         }
         // Sitio de reuniones: modo reunión solo, antes de que cargue (fase 7.2). Al irse a otro sitio, se apaga solo.
         var meetingHost = BrowserTab.HostOf(uri);
-        if (_settings.AutoMeeting && tab.InternalPage is null && !tab.InMeeting && MeetingSites.IsMeeting(meetingHost))
+        if (_settings.TraductorReuniones && _settings.AutoMeeting && tab.InternalPage is null && !tab.InMeeting && MeetingSites.IsMeeting(meetingHost))
         {
             e.Cancel = true;
             tab.CancelledNavigationId = e.NavigationId;
@@ -1373,6 +1373,7 @@ public partial class MainWindow : Window
             menu.Items.Add(Item("Historial", "Ctrl+H", () => _ = OpenOrActivateInternalAsync(InternalPages.History)));
         }
         menu.Items.Add(Item("Descargas", "Ctrl+J", () => core?.OpenDefaultDownloadDialog(), core is not null));
+        menu.Items.Add(Item("Extensiones", null, ShowExtensionsMenu));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Acercar", "Ctrl++", () => Zoom(+1), core is not null));
         menu.Items.Add(Item("Alejar", "Ctrl+-", () => Zoom(-1), core is not null));

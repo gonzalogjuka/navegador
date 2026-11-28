@@ -11,7 +11,7 @@ namespace Navegador;
 /// Pruebas de humo sin teclas simuladas: Navegador.exe --automation pasos.txt ejecuta los pasos dentro de la app,
 /// así no depende del foco ni puede escribir en otra ventana. Una orden por línea; '#' comenta.
 ///   wait MS · go TEXTO · newtab [TEXTO] · tab N · sleep N · bookmark · find TEXTO · findclose · zoom +|-|0
-///   history · menu · tabmenu N · closemenus · private · main · toprivate (ir a la ventana privada abierta) · shot NOMBRE · close
+///   history · menu · extensions (panel de extensiones) · tabmenu N · closemenus · private · main · toprivate (ir a la ventana privada abierta) · shot NOMBRE · close
 ///   js CÓDIGO (resultado al log) · cleardata (borra datos sin preguntar)
 ///   meeting on|off · meetingvoice auto|original|translated|both · translator tone|off · meetingstate (al log) · msgprobe
 ///   apiapprove · apideny (contesta el pedido de permiso de una app) · forgetapps · waitapproval · waittranslator on|off [SEGUNDOS]
@@ -93,6 +93,7 @@ public partial class MainWindow
             case "zoom": Zoom(arg == "+" ? 1 : arg == "-" ? -1 : 0); break;
             case "history": await OpenOrActivateInternalAsync(InternalPages.History); break;
             case "menu": Menu_Click(MenuButton, new RoutedEventArgs()); break;
+            case "extensions": ShowExtensionsMenu(); break;
             case "tabmenu":
                 if (TabList.ItemContainerGenerator.ContainerFromIndex(int.Parse(arg)) is DependencyObject c
                     && VisualTreeHelper.GetChildrenCount(c) > 0 && VisualTreeHelper.GetChild(c, 0) is FrameworkElement fe
@@ -225,7 +226,7 @@ public partial class MainWindow
                 var menuShot = new RenderTargetBitmap(W(size.Width), H(size.Height), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
                 menuShot.Render(menu);
                 var at = anchor.TranslatePoint(new Point(0, anchor.ActualHeight), root);
-                var x = anchor == MenuButton ? at.X + anchor.ActualWidth - size.Width : at.X;
+                var x = anchor == MenuButton || anchor == ExtensionsButton ? at.X + anchor.ActualWidth - size.Width : at.X;
                 x = Math.Clamp(x, 0, Math.Max(0, root.ActualWidth - size.Width));
                 dc.DrawImage(menuShot, new System.Windows.Rect(x, at.Y, size.Width, size.Height));
             }
