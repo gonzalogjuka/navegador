@@ -198,30 +198,43 @@ public partial class MainWindow
             ? "Extensiones · Traductor de reuniones activo en esta pestaña"
             : "Extensiones";
 
-        // Barra de estado: lo que pasa con la reunión de esta pestaña, o con la que haya en otra.
+        // Píldora de la barra: estado corto de la reunión de esta pestaña (o de la que haya en otra); el detalle, al pasar el mouse.
         var meeting = inMeeting ? tab : _tabs.FirstOrDefault(t => t.InMeeting);
         if (meeting is null)
         {
-            MeetingText.Visibility = Visibility.Collapsed;
+            MeetingPill.Visibility = Visibility.Collapsed;
             return;
         }
         var mix = MeetingMix.For(meeting.MeetingVoice, _app.Meetings.TranslatorConnected);
         var where = meeting == tab ? "" : $" en «{meeting.Title}»";
-        string text;
+        string text, label;
         if (!_app.Meetings.TranslatorConnected && _app.Voz.Status is { } preparing)
-            text = $"● Reunión{where}: {preparing} · mientras, va tu voz original";
+        {
+            text = $"Reunión{where}: {preparing} · mientras, va tu voz original";
+            label = "preparando traducción";
+        }
         else if (!_app.Meetings.TranslatorConnected)
+        {
             text = mix.TranslatorMissing
-                ? $"● Reunión{where}: sin traductor conectado, va tu voz original"
-                : $"● Reunión{where}: sin traductor, va tu voz original";
+                ? $"Reunión{where}: sin traductor conectado, va tu voz original"
+                : $"Reunión{where}: sin traductor, va tu voz original";
+            label = "tu voz original";
+        }
         else if (mix.Translated == 0)
-            text = $"● Reunión{where}: va tu voz original ({_app.Meetings.Translator!.Name} conectado)";
+        {
+            text = $"Reunión{where}: va tu voz original ({_app.Meetings.Translator!.Name} conectado)";
+            label = "tu voz original";
+        }
         else
-            text = $"● Reunión{where}: traduciendo con {_app.Meetings.Translator!.Name}";
+        {
+            text = $"Reunión{where}: traduciendo con {_app.Meetings.Translator!.Name}";
+            label = "traduciendo";
+        }
         if (!meeting.MeetingMicLive) text += " · la página todavía no tomó el micrófono";
-        MeetingText.Text = text;
+        MeetingText.Text = (meeting == tab ? "● Reunión · " : "● Reunión en otra pestaña · ") + label;
         MeetingText.Foreground = mix.TranslatorMissing ? MeetingWarnBrush : MeetingOnBrush;
-        MeetingText.Visibility = Visibility.Visible;
+        MeetingPill.ToolTip = text + "\nClic: opciones del traductor";
+        MeetingPill.Visibility = Visibility.Visible;
     }
 
     private void Extensions_Click(object sender, RoutedEventArgs e) => ShowExtensionsMenu();

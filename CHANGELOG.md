@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2 — 2026-11-28: barra de título oscura, "+" junto a las pestañas y sin barra de estado
+Pedido de Gonzalo (con captura de Meet): "el apartado de arriba también tiene que acompañar la estética, la parte de abajo quitala y poné el más al lado de la ventana para que sea intuitivo, hacelo más user friendly".
+- **Barra de título propia** (WindowChrome): la barra blanca de Windows desaparece; las pestañas van en su lugar, con minimizar, maximizar/restaurar y cerrar (rojo al pasar el mouse) a la derecha. Se arrastra desde el espacio libre de la fila de pestañas; doble clic maximiza. Maximizada, la grilla compensa el borde que Windows deja fuera de la pantalla.
+- **"+" pegado a la última pestaña** (antes en el extremo derecho). Con muchas pestañas, se desplazan y el "+" queda siempre a la vista, con 48 px libres para arrastrar.
+- **Sin barra de estado**: RAM / presupuesto, pestañas y dormidas pasan arriba del menú ⋮ (naranja si se pasa del tope); el zoom, a la barra de dirección ("🔍 110 %", clic vuelve a 100 %); el escudo, a la barra de dirección con la cuenta del sitio y el detalle en el tooltip (naranja si el sitio está permitido); la reunión en curso, a una píldora junto a extensiones ("● Reunión · traduciendo", detalle al pasar el mouse, clic abre el panel); el aviso de RTSS, a una barra naranja arriba de la página que se cierra con ✕.
+- Verificado: capturas ocultas (nueva pestaña, menú ⋮, reunión con zoom) y la ventana real abierta. `reunion.ps1` es inestable hoy en una medición de audio ("traductor: sólo el tono"): falló 2 de 2 con la 0.9.2 y 1 de 2 con la 0.9.1 en la misma máquina; este cambio sólo toca la interfaz.
+
 ## 0.9.1 — 2026-11-28: apartado de extensiones (el traductor va ahí) e interfaz más prolija
 Pedido de Gonzalo: "lo que hicimos del micrófono, hacé un apartado de extensiones y escondelo ahí, luego mejorá la experiencia gráfica".
 - **Extensiones**: el botón del micrófono sale de la barra; en su lugar, un botón de extensiones (pieza de rompecabezas, también en menú ⋮ → "Extensiones") abre un panel con el **Traductor de reuniones**: "Activada" (ajuste nuevo `TraductorReuniones`, true), "Prender sola en Meet, Teams, Zoom, Whereby y Jitsi" (`AutoMeeting`), "Activar/Desactivar en esta pestaña" y, en reunión, qué voz escuchan los demás. Apagada, ninguna pestaña entra en modo reunión (ni sola, ni desde el panel, ni por la API local) y las que estaban salen. Mientras la pestaña está en reunión, el botón de extensiones se pinta de azul. Prueba oculta: orden `extensions` de `--automation`.

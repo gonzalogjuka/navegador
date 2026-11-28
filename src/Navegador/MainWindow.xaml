@@ -4,6 +4,12 @@
         Title="Astro" Width="1280" Height="820" MinWidth="480" MinHeight="320"
         Background="#202124" Foreground="#E8EAED" FontFamily="Segoe UI" FontSize="13"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <!-- Sin la barra de título blanca de Windows: las pestañas ocupan su lugar (como Chrome y Edge) y los botones de
+         minimizar, maximizar y cerrar son propios. Arrastrar el espacio libre de la fila de pestañas mueve la ventana. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0"
+                      UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
         <SolidColorBrush x:Key="ToolbarBrush" Color="#35363A"/>
@@ -158,23 +164,79 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Minimizar, maximizar y cerrar: anchos como los de Windows; cerrar se pone rojo. -->
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Foreground" Value="#E8EAED"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="b" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#3C4043"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="b" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#C42B1C"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid Background="#202124">
+    <Grid x:Name="Root" Background="#202124">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Pestañas -->
-        <DockPanel x:Name="TabBar" Grid.Row="0" Background="#202124" Margin="6,6,6,0" LastChildFill="True">
-            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nueva pestaña (Ctrl+T)" Click="NewTab_Click" VerticalAlignment="Center"/>
+        <!-- Pestañas en la barra de título: [Privada] [pestañas][+] [espacio para arrastrar] [— ☐ ✕] -->
+        <DockPanel x:Name="TabBar" Grid.Row="0" Background="#202124" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" ToolTip="Minimizar" Click="Minimize_Click"/>
+                <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" ToolTip="Maximizar" Click="Maximize_Click"/>
+                <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" ToolTip="Cerrar" Click="CloseWindow_Click"/>
+            </StackPanel>
             <TextBlock x:Name="PrivateBadge" DockPanel.Dock="Left" Text="Privada" Foreground="#C58AF9" FontWeight="SemiBold"
-                       VerticalAlignment="Center" Margin="6,0,10,0" Visibility="Collapsed"/>
-            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" PreviewMouseWheel="TabScroll_Wheel">
+                       VerticalAlignment="Center" Margin="12,6,4,0" Visibility="Collapsed"/>
+            <Grid x:Name="TabStrip" Margin="6,6,0,0" SizeChanged="TabStrip_SizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <!-- El "+" va pegado a la última pestaña; si no entran, las pestañas se desplazan y el "+" queda a la vista -->
+                <Button x:Name="NewTabButton" Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE710;" Margin="4,0,0,2"
+                        ToolTip="Nueva pestaña (Ctrl+T)" Click="NewTab_Click" VerticalAlignment="Center"
+                        WindowChrome.IsHitTestVisibleInChrome="True"/>
+            <ScrollViewer x:Name="TabScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                          PreviewMouseWheel="TabScroll_Wheel" WindowChrome.IsHitTestVisibleInChrome="True">
                 <ItemsControl x:Name="TabList">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -256,6 +318,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
+            </Grid>
         </DockPanel>
 
         <!-- Barra de herramientas -->
@@ -290,6 +353,25 @@
                 <DockPanel LastChildFill="True">
                     <Button x:Name="StarButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE734;"
                             Width="28" Height="28" ToolTip="Agregar a favoritos (Ctrl+D)" Click="Star_Click"/>
+                    <!-- Bloqueo de rastreadores de este sitio: escudo con la cuenta; clic permite o vuelve a bloquear -->
+                    <Button x:Name="ShieldButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Padding="6,0" Height="26"
+                            Margin="2,0" Click="Shield_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ShieldIcon" Text="&#xEA18;" FontFamily="{StaticResource Icons}" FontSize="13"
+                                       VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                            <TextBlock x:Name="ShieldText" Margin="5,0,0,0" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MutedBrush}"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ZoomButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Padding="6,0" Height="26"
+                            Margin="2,0" Click="ZoomReset_Click" ToolTip="Zoom de esta pestaña. Clic: volver a 100 %" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE71E;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MutedBrush}"/>
+                            <TextBlock x:Name="ZoomText" Margin="5,0,0,0" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{StaticResource MutedBrush}"/>
+                        </StackPanel>
+                    </Button>
                     <TextBlock x:Name="LockIcon" DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" FontSize="12"
                                VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource MutedBrush}" Cursor="Hand"
                                Background="Transparent" MouseLeftButtonUp="Lock_Click"/>
@@ -314,6 +396,23 @@
                 </DockPanel>
             </Border>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,4,8,4">
+                <!-- Reunión en curso: píldora corta con el estado (detalle en el tooltip); clic abre el panel del traductor -->
+                <Button x:Name="MeetingPill" Style="{StaticResource FlatButton}" Margin="0,0,4,0" Padding="10,0" Height="28"
+                        Click="Extensions_Click" Visibility="Collapsed">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="b" Background="#263A57" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="b" Property="Background" Value="#30486B"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="MeetingText" FontSize="12" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
+                </Button>
                 <!-- Extensiones: el traductor de reuniones (micrófono virtual) vive acá adentro, no suelto en la barra -->
                 <Button x:Name="ExtensionsButton" Style="{StaticResource IconButton}" Content="&#xEA86;" Click="Extensions_Click"/>
                 <Button x:Name="MenuButton" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="Menú" Click="Menu_Click"/>
@@ -321,6 +420,16 @@
         </Grid>
 
         <StackPanel Grid.Row="2">
+        <!-- Aviso de la app (p. ej. el motor se reinició): se cierra con la ✕ -->
+        <Border x:Name="HintBar" Background="#3D2E12" Padding="12,4" Visibility="Collapsed">
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10" Width="26" Height="26"
+                        ToolTip="Cerrar" Click="HintClose_Click"/>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="Orange"
+                           VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBlock x:Name="HintText" Foreground="#E8EAED" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Border>
         <!-- Permiso para una app local que pide usar la API (fase 6.2) -->
         <Border x:Name="ApprovalBar" Background="#1E3A5F" Padding="12,6" Visibility="Collapsed">
             <DockPanel LastChildFill="True">
@@ -363,23 +472,5 @@
                 </Border>
             </Grid>
         </Grid>
-
-        <!-- Estado: lo que hace liviano al navegador, a la vista -->
-        <DockPanel x:Name="StatusBar" Grid.Row="4" Background="#202124" LastChildFill="False" TextElement.FontSize="12">
-            <Border DockPanel.Dock="Top" Height="1" Background="#2A2B2E"/>
-            <TextBlock x:Name="MemoryText" DockPanel.Dock="Left" Margin="10,4" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="MeetingText" DockPanel.Dock="Left" Margin="10,4" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-            <TextBlock x:Name="HintText" DockPanel.Dock="Left" Margin="10,3" Foreground="Orange" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-            <Button x:Name="ShieldButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Margin="4,1" Click="Shield_Click"
-                    ToolTip="Clic: permitir o volver a bloquear en este sitio">
-                <TextBlock x:Name="ShieldText"/>
-            </Button>
-            <Button x:Name="ZoomButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Margin="4,1" Click="ZoomReset_Click"
-                    ToolTip="Zoom de esta pestaña. Clic: volver a 100 %" Visibility="Collapsed">
-                <TextBlock x:Name="ZoomText"/>
-            </Button>
-        </DockPanel>
     </Grid>
 </Window>

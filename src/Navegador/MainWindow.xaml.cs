@@ -78,6 +78,7 @@ public partial class MainWindow : Window
             PrivateBadge.Visibility = Visibility.Visible;
         }
         Loaded += OnLoaded;
+        StateChanged += OnWindowStateChanged;
         Activated += OnActivated;
         Deactivated += OnDeactivated;
         Closing += OnClosing;
@@ -221,7 +222,7 @@ public partial class MainWindow : Window
             if (rtss.Length > 0)
             {
                 HintText.Text = "El motor se reinició: RivaTuner (RTSS) se inyecta en WebView2. Corré tools\\rtss-exclude.ps1 como administrador.";
-                HintText.Visibility = Visibility.Visible;
+                HintBar.Visibility = Visibility.Visible;
                 _log.Event("rtss_detected");
             }
             foreach (var p in rtss) p.Dispose();
@@ -980,30 +981,39 @@ public partial class MainWindow : Window
         RefreshMeeting();
     }
 
+    /// <summary>Memoria y pestañas: se muestran arriba del menú ⋮ (la barra de estado de abajo ya no existe).</summary>
+    private string _memorySummary = "";
+    private bool _overBudget;
+
     private void RefreshStatus()
     {
         var sleeping = _tabs.Count(t => t.IsSleeping);
         var ram = _lastPrivateMb is { } m ? $"{m:0} MB" : "…";
-        MemoryText.Text = $"RAM {ram} de {_settings.RamBudgetMb} MB  ·  {_tabs.Count} pestañas  ·  {sleeping} dormidas";
-        MemoryText.Foreground = _lastPrivateMb > _settings.RamBudgetMb
-            ? Brushes.Orange
-            : new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xA6));
+        _memorySummary = $"RAM {ram} de {_settings.RamBudgetMb} MB  ·  {_tabs.Count} {(_tabs.Count == 1 ? "pestaña" : "pestañas")}  ·  {sleeping} {(sleeping == 1 ? "dormida" : "dormidas")}";
+        _overBudget = _lastPrivateMb > _settings.RamBudgetMb;
     }
 
     private void RefreshShield()
     {
-        if (!_settings.BlockingEnabled) { ShieldText.Text = "Bloqueo desactivado"; return; }
+        ShieldButton.Visibility = _settings.BlockingEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!_settings.BlockingEnabled) return;
         var host = _active?.TopHost;
-        ShieldText.Text = IsSiteAllowed(host)
-            ? $"\U0001F6E1 Permitido en {host}  ·  {_blockedTotal} bloqueados en total"
-            : $"\U0001F6E1 {_active?.BlockedOnPage ?? 0} bloqueados en este sitio  ·  {_blockedTotal} en total";
+        var allowed = IsSiteAllowed(host);
+        var onPage = _active?.BlockedOnPage ?? 0;
+        // Con el bloqueo permitido en este sitio, el escudo se pinta de naranja: la página no está protegida.
+        ShieldIcon.Foreground = allowed ? Brushes.Orange : (Brush)FindResource("MutedBrush");
+        ShieldText.Text = allowed || onPage == 0 ? "" : onPage.ToString();
+        ShieldText.Visibility = ShieldText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShieldButton.ToolTip = allowed
+            ? $"Bloqueo desactivado en {host}  ·  {_blockedTotal} bloqueados en total\nClic: volver a bloquear en este sitio"
+            : $"{onPage} rastreadores bloqueados en este sitio  ·  {_blockedTotal} en total\nClic: permitir este sitio";
     }
 
     private void RefreshZoom()
     {
         var z = _active?.WebView?.ZoomFactor ?? 1.0;
         ZoomButton.Visibility = Math.Abs(z - 1.0) < 0.001 ? Visibility.Collapsed : Visibility.Visible;
-        ZoomText.Text = $"\U0001F50D {z * 100:0} %";
+        ZoomText.Text = $"{z * 100:0} %";
     }
 
     private void Zoom(int direction)
@@ -1023,7 +1033,7 @@ public partial class MainWindow : Window
         if (on && _beforeFullscreen is null)
         {
             _beforeFullscreen = (WindowState, WindowStyle);
-            TabBar.Visibility = Toolbar.Visibility = StatusBar.Visibility = Visibility.Collapsed;
+            TabBar.Visibility = Toolbar.Visibility = Visibility.Collapsed;
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Normal;
             WindowState = WindowState.Maximized;
@@ -1031,7 +1041,7 @@ public partial class MainWindow : Window
         else if (!on && _beforeFullscreen is { } b)
         {
             _beforeFullscreen = null;
-            TabBar.Visibility = Toolbar.Visibility = StatusBar.Visibility = Visibility.Visible;
+            TabBar.Visibility = Toolbar.Visibility = Visibility.Visible;
             WindowStyle = b.Style;
             WindowState = b.State;
         }
@@ -1352,6 +1362,13 @@ public partial class MainWindow : Window
         var core = _active?.Core;
         var isSite = core is not null && _active!.InternalPage is null;
 
+        // Lo que antes mostraba la barra de estado: la memoria y las pestañas, arriba de todo y sin ocupar lugar.
+        menu.Items.Add(new MenuItem
+        {
+            Header = _memorySummary, FontSize = 12, IsHitTestVisible = false, Focusable = false,
+            Foreground = _overBudget ? Brushes.Orange : (Brush)FindResource("MutedBrush"),
+        });
+        menu.Items.Add(new Separator());
         menu.Items.Add(Item("Nueva pestaña", "Ctrl+T", () => _ = OpenBlankTabAsync()));
         menu.Items.Add(Item("Nueva ventana privada", "Ctrl+Shift+N", () => _app.OpenWindow(null, isPrivate: true)));
         menu.Items.Add(new Separator());
