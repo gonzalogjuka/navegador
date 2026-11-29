@@ -1,0 +1,6 @@
+# Cadena de Windows sin Visual Studio: rustup con host x86_64-pc-windows-gnu (enlaza con su propio gcc
+# "self-contained"). Lo único que falta es un dlltool que funcione: el de GNU que trae rustup necesita un ensamblador
+# que no viene, así que se usa el de LLVM de llvm-mingw (github.com/mstorsjo/llvm-mingw, release 20261117,
+# descomprimido en D:\Tools\llvm-mingw, sin instalar nada como administrador).
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "dlltool=D:/Tools/llvm-mingw/bin/llvm-dlltool.exe"]
