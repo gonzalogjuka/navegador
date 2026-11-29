@@ -30,6 +30,11 @@ public sealed class Settings
     public bool ApiEnabled { get; set; } = true;
     public int ApiPort { get; set; } = 47800;
     /// <summary>
+    /// Motor de repuesto: una vista ya creada y sin página para que Ctrl+T y las pestañas que despiertan salgan al
+    /// instante (~45 ms contra ~300). Cuesta la memoria de una vista vacía; apagado, cada pestaña crea la suya.
+    /// </summary>
+    public bool PrewarmTab { get; set; } = true;
+    /// <summary>
     /// Extensión "Traductor de reuniones" (micrófono virtual + traductor). Apagada, ninguna pestaña entra en modo reunión:
     /// ni sola en los sitios de reuniones, ni desde el panel de extensiones, ni por la API local.
     /// </summary>

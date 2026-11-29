@@ -45,8 +45,11 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
-                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" Padding="4,0,10,0" MinHeight="30" MinWidth="230">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" MinHeight="30" MinWidth="230">
                             <Grid>
+                            <!-- Resaltado que entra y sale con un fundido corto, no de golpe -->
+                            <Border x:Name="hl" Background="{StaticResource HoverBrush}" CornerRadius="5" Opacity="0"/>
+                            <Grid Margin="4,0,10,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="26"/>
                                     <ColumnDefinition Width="*"/>
@@ -73,6 +76,7 @@
                                     </Border>
                                 </Popup>
                             </Grid>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
@@ -82,7 +86,20 @@
                                 <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBrush}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hl" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.08"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hl" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.14"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#80868B"/>
@@ -124,15 +141,31 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="15">
+                        <Grid>
+                            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="15"/>
+                            <!-- Al pasar el mouse el fondo aparece con un fundido de 120 ms (como unkernel.dev: .12–.15 s ease-out) -->
+                            <Border x:Name="hl" Background="{StaticResource HoverBrush}" CornerRadius="15" Opacity="0"/>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="{StaticResource HoverBrush}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hl" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hl" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="b" Property="Background" Value="#4A4D51"/>
+                                <Setter TargetName="hl" Property="Background" Value="#4A4D51"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#5F6368"/>
@@ -245,9 +278,9 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border x:Name="tab" Width="210" Height="34" Margin="0,0,2,0" CornerRadius="8,8,0,0" Padding="10,0,4,0"
+                            <Border x:Name="tab" Width="210" Height="34" Margin="0,0,2,0" CornerRadius="8,8,0,0"
                                     Background="Transparent" Cursor="Hand" ToolTip="{Binding Title}"
-                                    MouseLeftButtonDown="Tab_MouseDown" MouseUp="Tab_MouseUp">
+                                    MouseLeftButtonDown="Tab_MouseDown" MouseUp="Tab_MouseUp" Loaded="Tab_Loaded">
                                 <Border.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="Recargar" Click="TabMenu_Reload"/>
@@ -259,6 +292,8 @@
                                     </ContextMenu>
                                 </Border.ContextMenu>
                                 <Grid>
+                                <Border x:Name="hover" Background="#2D2E31" CornerRadius="8,8,0,0" Opacity="0"/>
+                                <Grid Margin="10,0,4,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
@@ -266,21 +301,31 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
-                                        <!-- Sin favicon (todavía cargando o el sitio no tiene): un globo, no un hueco -->
-                                        <TextBlock Text="&#xE774;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#80868B"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding FaviconUri}" Value="{x:Null}">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                        <Image Source="{Binding FaviconUri, TargetNullValue={x:Null}}"/>
+                                        <Grid x:Name="fav">
+                                            <!-- Sin favicon (todavía cargando o el sitio no tiene): un globo, no un hueco -->
+                                            <TextBlock Text="&#xE774;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#80868B"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding FaviconUri}" Value="{x:Null}">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Image Source="{Binding FaviconUri, TargetNullValue={x:Null}}"/>
+                                        </Grid>
+                                        <!-- Cargando: un arco que gira en lugar del ícono. Aparece recién a los 150 ms, así una
+                                             carga rápida no parpadea; sólo corre mientras carga (no gasta procesador después). -->
+                                        <Path x:Name="spin" Data="M 8,2 A 6,6 0 1 1 2,8" Stroke="{StaticResource AccentBrush}" StrokeThickness="2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                            <Path.RenderTransform>
+                                                <RotateTransform/>
+                                            </Path.RenderTransform>
+                                        </Path>
                                     </Grid>
                                     <TextBlock x:Name="title" Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center" Foreground="#BDC1C6"/>
@@ -300,13 +345,45 @@
                                     <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10"
                                             Width="22" Height="22" Click="CloseTab_Click" ToolTip="Cerrar (Ctrl+W)"/>
                                 </Grid>
+                                </Grid>
                             </Border>
                             <DataTemplate.Triggers>
                                 <Trigger SourceName="tab" Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="tab" Property="Background" Value="#2D2E31"/>
                                     <Setter TargetName="title" Property="Foreground" Value="#E8EAED"/>
+                                    <Trigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.EnterActions>
+                                    <Trigger.ExitActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.ExitActions>
                                 </Trigger>
+                                <DataTrigger Binding="{Binding IsLoading}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard x:Name="spinning">
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="spin" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                 From="0" To="360" Duration="0:0:0.8" RepeatBehavior="Forever"/>
+                                                <DoubleAnimation Storyboard.TargetName="spin" Storyboard.TargetProperty="Opacity" To="1"
+                                                                 BeginTime="0:0:0.15" Duration="0:0:0.12"/>
+                                                <DoubleAnimation Storyboard.TargetName="fav" Storyboard.TargetProperty="Opacity" To="0"
+                                                                 BeginTime="0:0:0.15" Duration="0:0:0.12"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                    <DataTrigger.ExitActions>
+                                        <RemoveStoryboard BeginStoryboardName="spinning"/>
+                                    </DataTrigger.ExitActions>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                    <Setter TargetName="hover" Property="Visibility" Value="Collapsed"/>
                                     <Setter TargetName="tab" Property="Background" Value="{DynamicResource ToolbarBrush}"/>
                                     <Setter TargetName="title" Property="Foreground" Value="#E8EAED"/>
                                 </DataTrigger>
@@ -329,6 +406,16 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Border Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom" Background="#2A2B2E"/>
+            <!-- Barra de carga (como la de unkernel.dev): 2 px sobre el borde de abajo, sin mover la página. Una franja
+                 que cruza mientras la pestaña activa carga; aparece a los 150 ms y se apaga con un fundido. -->
+            <Canvas x:Name="LoadTrack" Grid.ColumnSpan="3" Height="2" VerticalAlignment="Bottom" ClipToBounds="True"
+                    IsHitTestVisible="False" SizeChanged="LoadTrack_SizeChanged">
+                <Rectangle x:Name="LoadBar" Height="2" Fill="{StaticResource AccentBrush}" Opacity="0" RadiusX="1" RadiusY="1">
+                    <Rectangle.RenderTransform>
+                        <TranslateTransform/>
+                    </Rectangle.RenderTransform>
+                </Rectangle>
+            </Canvas>
             <StackPanel Orientation="Horizontal" Margin="6,4">
                 <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Atrás (Alt+←)" Click="Back_Click"/>
                 <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" ToolTip="Adelante (Alt+→)" Click="Forward_Click"/>
@@ -461,8 +548,8 @@
         </StackPanel>
 
         <!-- Contenido: un WebView2 por pestaña viva; sólo el activo es visible -->
-        <Grid x:Name="Host" Grid.Row="3" Background="White">
-            <TextBlock x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#5F6368" FontSize="16" Visibility="Collapsed"/>
+        <Grid x:Name="Host" Grid.Row="3" Background="#202124">
+            <TextBlock x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#9AA0A6" FontSize="16" Visibility="Collapsed"/>
             <!-- Snapshot: foto de la pestaña dormida mientras despierta -->
             <Grid x:Name="SnapshotOverlay" Visibility="Collapsed">
                 <Image x:Name="SnapshotImage" Stretch="None" HorizontalAlignment="Left" VerticalAlignment="Top"/>

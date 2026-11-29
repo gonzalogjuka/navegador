@@ -109,6 +109,25 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         var span = _log.StartSpan("startup", ("private", _isPrivate));
+        // Primera imagen al instante (como unkernel.dev, que pinta el escritorio guardado antes de cargar nada): la sesión
+        // se lee antes de crear el motor y, si la pestaña activa tiene foto, se ve ya mientras el motor arranca.
+        var session = _isPrivate ? null : SessionStore.Load(_app.Paths.Session);
+        if (session is not null)
+        {
+            // Todas descartadas: arrancar no carga páginas que no vas a mirar.
+            foreach (var t in session.Tabs)
+                AddTab(new BrowserTab
+                {
+                    Url = t.Url, Title = t.Title, State = TabState.Discarded, LastScroll = t.Scroll,
+                    SnapshotFile = SnapshotFiles.IsValidName(t.Snapshot) && File.Exists(Path.Combine(_app.Paths.Snapshots, t.Snapshot!)) ? t.Snapshot : null,
+                });
+            if (_startUrl is null && session.ActiveIndex < _tabs.Count)
+            {
+                var first = _tabs[session.ActiveIndex];
+                first.IsActive = true;
+                ShowSnapshot(first);
+            }
+        }
         try
         {
             _env = await CreateEnvironmentAsync();
@@ -121,17 +140,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        var session = _isPrivate ? null : SessionStore.Load(_app.Paths.Session);
-        if (session is not null)
-        {
-            // Todas descartadas: arrancar no carga páginas que no vas a mirar.
-            foreach (var t in session.Tabs)
-                AddTab(new BrowserTab
-                {
-                    Url = t.Url, Title = t.Title, State = TabState.Discarded, LastScroll = t.Scroll,
-                    SnapshotFile = SnapshotFiles.IsValidName(t.Snapshot) && File.Exists(Path.Combine(_app.Paths.Snapshots, t.Snapshot!)) ? t.Snapshot : null,
-                });
-        }
         if (!_isPrivate) DeleteOrphanSnapshots();
 
         if (_startUrl is not null)
@@ -142,6 +150,8 @@ public partial class MainWindow : Window
             await ActivateAsync(await NewTabAsync(InternalPages.NewTab));
 
         span.End();
+        _startupDone = true; // de acá en adelante las pestañas nuevas entran con animación
+        ScheduleSpare();
         _log.Event("startup_done", ("tabs", _tabs.Count), ("blocklist_domains", _blockList.Domains.Count), ("private", _isPrivate));
         // Abierta sin foco (detrás de otra app, o en las pruebas ocultas): nunca llega Deactivated, así que la espera
         // de "foco perdido" arranca acá.
@@ -158,6 +168,7 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _closing = true;
+        DiscardSpare();
         _tick.Stop();
         SaveSession();
         _log.Event("shutdown", ("tabs", _tabs.Count), ("blocked_total", _blockedTotal), ("private", _isPrivate));
@@ -210,6 +221,7 @@ public partial class MainWindow : Window
     {
         if (_recovering) return;
         _recovering = true;
+        DiscardSpare(); // era del motor que se cayó
         try
         {
             foreach (var t in _tabs)
@@ -240,6 +252,7 @@ public partial class MainWindow : Window
             }
             _env = await CreateEnvironmentAsync();
             _log.Event("browser_recovered", ("recoveries", _recoveries));
+            ScheduleSpare();
             if (_active is { } a)
             {
                 _active = null;
@@ -260,9 +273,10 @@ public partial class MainWindow : Window
         else _tabs.Add(tab);
     }
 
-    private async Task<BrowserTab> NewTabAsync(string url, bool navigate = true)
+    private async Task<BrowserTab> NewTabAsync(string url, bool navigate = true, Core.EventLog.Span? openSpan = null)
     {
-        var tab = new BrowserTab { Url = url, Title = url == InternalPages.NewTab ? "Nueva pestaña" : url };
+        var tab = new BrowserTab { Url = url, Title = url == InternalPages.NewTab ? "Nueva pestaña" : url, OpenSpan = openSpan };
+        if (_startupDone && Motion.Enabled) _animateIn.Add(tab);
         AddTab(tab, _active is null ? null : _tabs.IndexOf(_active) + 1);
         await EnsureWebViewAsync(tab);
         if (navigate) Navigate(tab, url);
@@ -272,29 +286,24 @@ public partial class MainWindow : Window
     private async Task EnsureWebViewAsync(BrowserTab tab)
     {
         if (tab.WebView is not null || _env is null) return;
-        var span = _log.StartSpan("webview_create", ("tab_id", tab.Id));
-        // Nace visible pero corrida fuera de la ventana, para que Chromium reciba el tamaño real antes de cargar nada: si
-        // nacía oculta, la página se armaba con un tamaño por defecto (961x1032 contra 1264x678 reales) y al mostrarla
-        // parpadeaba y se reacomodaba. Una oculta (Collapsed o Hidden) no recibe tamaño.
-        var wv = new WebView2 { Margin = Offscreen };
+        // Una pestaña nueva usa el motor que ya estaba preparado (como el modulepreload de unkernel.dev: lo que vas a
+        // necesitar, cargado antes de que lo pidas); si no hay, se crea uno en el momento.
+        var wv = TakeSpare();
+        var warm = wv is not null;
+        var span = _log.StartSpan("webview_create", ("tab_id", tab.Id), ("warm", warm));
+        if (wv is null)
+        {
+            // Nace visible pero corrida fuera de la ventana, para que Chromium reciba el tamaño real antes de cargar nada:
+            // si nacía oculta, la página se armaba con un tamaño por defecto (961x1032 contra 1264x678 reales) y al
+            // mostrarla parpadeaba y se reacomodaba. Una oculta (Collapsed o Hidden) no recibe tamaño.
+            wv = new WebView2 { Margin = Offscreen };
+            Host.Children.Add(wv);
+        }
+        // Sin destello blanco: mientras el motor no dibujó nada (o en una página propia) el fondo es el oscuro de Astro.
+        wv.DefaultBackgroundColor = InternalPages.IsInternal(tab.Url) ? DarkPage : System.Drawing.Color.White;
         tab.WebView = wv;
-        Host.Children.Add(wv);
-        if (_isPrivate)
-        {
-            var options = _env.CreateCoreWebView2ControllerOptions();
-            options.IsInPrivateModeEnabled = true;
-            options.ProfileName = _app.PrivateProfileName;
-            await wv.EnsureCoreWebView2Async(_env, options);
-        }
-        else
-        {
-            await wv.EnsureCoreWebView2Async(_env);
-        }
+        if (!warm) await InitCoreAsync(wv);
         var core = wv.CoreWebView2;
-        _app.BrowserProcessId = (int)core.BrowserProcessId;
-        Harden(core);
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(EditTrackerScript);
-
         core.SourceChanged += (_, _) =>
         {
             tab.Url = tab.InternalPage ?? core.Source;
@@ -323,10 +332,34 @@ public partial class MainWindow : Window
                     CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += (_, e) => OnResourceRequested(tab, e);
         }
-        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded); // ya ubicada: Chromium tiene el tamaño
-        wv.Visibility = Visibility.Collapsed; // oculta conserva el tamaño que ya recibió
-        wv.Margin = default;
+        if (!warm)
+        {
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded); // ya ubicada: Chromium tiene el tamaño
+            wv.Visibility = Visibility.Collapsed; // oculta conserva el tamaño que ya recibió
+            wv.Margin = default;
+        }
         span.End();
+        if (warm) ScheduleSpare(); // la próxima pestaña nueva también tiene que salir al instante
+    }
+
+    /// <summary>Crea el motor de una vista (privado si la ventana lo es) con la seguridad de siempre.</summary>
+    private async Task InitCoreAsync(WebView2 wv)
+    {
+        if (_isPrivate)
+        {
+            var options = _env!.CreateCoreWebView2ControllerOptions();
+            options.IsInPrivateModeEnabled = true;
+            options.ProfileName = _app.PrivateProfileName;
+            await wv.EnsureCoreWebView2Async(_env, options);
+        }
+        else
+        {
+            await wv.EnsureCoreWebView2Async(_env);
+        }
+        var core = wv.CoreWebView2;
+        _app.BrowserProcessId = (int)core.BrowserProcessId;
+        Harden(core);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(EditTrackerScript);
     }
 
     /// <summary>Seguridad y privacidad por pestaña: lo que el navegador no usa, apagado.</summary>
@@ -348,10 +381,14 @@ public partial class MainWindow : Window
         if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
         {
             tab.InternalPage ??= InternalPages.NewTab; // p. ej. volver atrás a la página de nueva pestaña
+            if (tab.WebView is { } own) own.DefaultBackgroundColor = DarkPage;
         }
         else
         {
             tab.InternalPage = null;
+            // Los sitios sin color de fondo propio esperan blanco (como en Chrome); la página anterior queda a la vista
+            // hasta que la nueva dibuja, así que el cambio no se ve.
+            if (tab.WebView is { } site) site.DefaultBackgroundColor = System.Drawing.Color.White;
             if (_settings.HttpsFirst && HttpsUpgrade.Upgrade(uri, _httpExempt) is { } https)
             {
                 var host = BrowserTab.HostOf(uri)!;
@@ -433,6 +470,11 @@ public partial class MainWindow : Window
         {
             tab.RestoreSpan = null;
             span.End(e.IsSuccess);
+        }
+        if (tab.OpenSpan is { } opened)
+        {
+            tab.OpenSpan = null;
+            opened.End(e.IsSuccess);
         }
         if (tab.RevealPending) _ = RevealAfterRestoreAsync(tab);
         if (e.IsSuccess && tab == _active && tab.InternalPage is null) _ = SnapshotSoonAsync(tab, e.NavigationId);
@@ -542,7 +584,7 @@ public partial class MainWindow : Window
         {
             tab.RestoreSpan = _log.StartSpan("restore_tab", ("tab_id", tab.Id), ("host", BrowserTab.HostOf(tab.Url)),
                 ("snapshot", tab.SnapshotFile is not null));
-            if (!ShowSnapshot(tab))
+            if (!tab.RevealPending && !ShowSnapshot(tab)) // al arrancar, la foto ya se mostró antes de crear el motor
             {
                 Placeholder.Text = $"Despertando {tab.Title}…";
                 Placeholder.Visibility = Visibility.Visible;
@@ -591,8 +633,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task CloseTabAsync(BrowserTab tab)
+    private async Task CloseTabAsync(BrowserTab tab, bool animate = true)
     {
+        if (!_tabs.Contains(tab) || !await AnimateTabOutAsync(tab, animate)) return;
+        _closingTabs.Remove(tab);
         var index = _tabs.IndexOf(tab);
         if (index < 0) return;
         if (!InternalPages.IsInternal(tab.Url)) _closed.Push(tab.Url);
@@ -947,6 +991,7 @@ public partial class MainWindow : Window
         BackButton.IsEnabled = core?.CanGoBack == true;
         ForwardButton.IsEnabled = core?.CanGoForward == true;
         ReloadButton.Content = _active?.IsLoading == true ? "\uE711" : "\uE72C";
+        RefreshLoading();
         var url = _active?.Url;
         if (!Address.IsKeyboardFocusWithin)
             Address.Text = url is InternalPages.NewTab or null ? "" : url;
@@ -1224,7 +1269,8 @@ public partial class MainWindow : Window
     {
         Address.Text = "";
         Address.Focus();
-        await ActivateAsync(await NewTabAsync(InternalPages.NewTab));
+        // new_tab_ready: de Ctrl+T (o el "+") a la página de nueva pestaña dibujada; mide si el repuesto sirve.
+        await ActivateAsync(await NewTabAsync(InternalPages.NewTab, openSpan: _log.StartSpan("new_tab_ready", ("warm", _spare is not null))));
     }
 
     private void Address_KeyDown(object sender, KeyEventArgs e)
@@ -1298,7 +1344,7 @@ public partial class MainWindow : Window
     private async void TabMenu_CloseOthers(object sender, RoutedEventArgs e)
     {
         if (TabOf(sender) is not { } keep) return;
-        foreach (var t in _tabs.Where(t => t != keep).ToList()) await CloseTabAsync(t);
+        foreach (var t in _tabs.Where(t => t != keep).ToList()) await CloseTabAsync(t, animate: false); // de a muchas: sin esperar animaciones
         if (_active != keep) await ActivateAsync(keep);
     }
 

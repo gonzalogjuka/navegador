@@ -216,7 +216,7 @@ que usás en `voz-aprendido.json`), `VozInterprete` (true: modelo de lenguaje lo
 traducción directa, ~1,6 GB menos y ~0,5 s más rápido), `VozEscucha` (true: escucha a los demás para tener contexto),
 `VozExpresiones` (true: anota las expresiones de cada reunión en `voz-reuniones\`). Se abren desde el menú ⋮ → Ajustes
 y se releen al reiniciar. En la misma carpeta: `voz-glosario.txt` (tus nombres y términos) y `voz-expresiones.txt` (tus
-modismos y cómo decirlos).
+modismos y cómo decirlos). `PrewarmTab` (true): motor de repuesto para que Ctrl+T salga al instante (~21 MB).
 
 ## Riesgos conocidos
 - **RivaTuner Statistics Server (MSI Afterburner)** inyecta `RTSSHooks64.dll` y tira el proceso principal de WebView2
@@ -234,9 +234,7 @@ Regla que vale para todo lo de abajo: **ninguna prueba puede mostrar ventanas, r
 escritorio** (`--automation`, `--data-dir` temporal, `tools/compare/cuando_libre.py` para lo pesado).
 
 ### Estado de partida
-- **Sin commitear desde el 8/11:** `MainWindow.Snapshots.cs` + `MainWindow.Automation.cs` agregan `CapturePreviewAsync` con
-  tope de 5 s (la captura no terminaba nunca si la página no dibujaba y colgaba la prueba). Falta: compilar, correr
-  `tools/smoke/snapshot.txt` y `uso-real.txt`, entrada en CHANGELOG y commit.
+- `CapturePreviewAsync` con tope de 5 s (`MainWindow.Snapshots.cs`): ya está en el código y commiteado (revisado el 28/11).
 - Herramientas: `wpr.exe` viene con Windows; **faltan** WPA (Windows Performance Toolkit del ADK), `dotnet-counters`,
   `dotnet-trace`, `dotnet-dump` (`dotnet tool install -g …`), Semgrep y CodeQL CLI. Todo gratis.
 - Tests: xUnit 2.5.3 en `tests/Navegador.Tests` (Core, Data, Snapshot) con `coverlet.collector` ya referenciado.

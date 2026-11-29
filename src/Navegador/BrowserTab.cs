@@ -39,6 +39,8 @@ public sealed class BrowserTab : INotifyPropertyChanged
     /// <summary>Scroll guardado al dejar la pestaña; se reaplica al restaurarla.</summary>
     public string? SavedScroll { get; set; }
     public Core.EventLog.Span? RestoreSpan { get; set; }
+    /// <summary>Pestaña nueva pedida con Ctrl+T o el "+": mide hasta que su página quedó cargada (new_tab_ready).</summary>
+    public Core.EventLog.Span? OpenSpan { get; set; }
     /// <summary>Página propia que muestra (about:blank, about:history) o null si es un sitio.</summary>
     public string? InternalPage { get; set; }
     /// <summary>Host que HTTPS primero acaba de subir a https y URL http para volver si falla.</summary>
