@@ -1,4 +1,4 @@
-# Paso de Astro a Rust: dónde quedó (2026-11-28, frenado a pedido de Gonzalo)
+# Paso de Astro a Rust: dónde quedó
 
 ## Decisión
 - Gonzalo eligió (28/11) **pasar todo a Rust por etapas**, hasta igualar todas las funciones. La versión C# (0.9.3)
@@ -45,25 +45,36 @@
      dos PCs contra el mismo gist en memoria). Las dependencias se compilan optimizadas también en debug
      (`[profile.dev.package."*"]`) para que las 600.000 vueltas no tarden.
 
-## Dónde se frenó
-- Probado y descartado: enlazar con el clang de llvm-mingw (`lld: unable to find library -lgcc_eh / -lgcc`).
-- **Última prueba** (enlazar con el gcc propio de rustup + `llvm-dlltool`, config actual): **la cadena funciona**:
-  compilaron y enlazaron todas las dependencias y sus build scripts. Falla sólo el código del spike (9 errores de tipos):
-  `webview2-com` 0.39 usa `windows` **0.62** y el spike pide 0.61 (por eso `HSTRING`→`PCWSTR` y `?` no convierten
-  los errores). Primer paso de mañana: en `rust/astro/Cargo.toml` pasar `windows` y `windows-core` a la versión que
-  usa `webview2-com` (`cargo tree -p webview2-com --depth 1`), ajustar el spike y compilar:
-  ```
-  cd D:\Repos\Navegador\rust
-  cargo build --release -p astro
-  target\release\astro.exe https://example.com
-  ```
-  En la bash de omp, `cargo` está en `C:\Users\gonza\.cargo\bin` (el PATH de esa bash va con `;` y barras de Windows).
-- Si después aparece otro problema de enlace: opciones en orden (1) shims `libgcc.a`/`libgcc_eh.a` apuntando a
-  `libunwind.a` de llvm-mingw y enlazar con su clang; (2) instalar Visual Studio Build Tools (pide administrador) y
-  pasar a `x86_64-pc-windows-msvc`, que es la cadena recomendada.
+5. **El spike compila, abre y navega** (29/11). Tres arreglos de la cadena:
+   - `windows`/`windows-core` en 0.62, la versión que usa `webview2-com` 0.39.
+   - **Enlazador lld**: `rust/.cargo/config.toml` agrega `-C link-arg=-BD:/Tools/llvm-mingw/bin/` y el gcc de rustup
+     ejecuta el `ld` de llvm-mingw (lld). Con el GNU ld 2.44 de rustup, todo exe que use el crate `windows` caía antes
+     de `main` (0xC0000005): cuando dos crates traen bibliotecas raw-dylib de la misma DLL (`windows` y `windows-core`
+     con kernel32.dll), GNU ld deja esas ranuras de la IAT fuera de todo descriptor y Windows no las completa
+     (visto con `llvm-readobj --coff-imports` y `lldb` de llvm-mingw). `-fuse-ld=lld` no sirve: ese gcc se lo pasa al
+     enlazador.
+   - `WebView2Loader.dll` al lado del exe: con GNU, `webview2-com-sys` la enlaza dinámica (sin ella: 0xC0000135).
+     `rust/astro/build.rs` la copia a `target/<perfil>/` desde el registro de cargo, en la versión de `Cargo.lock`. El
+     instalador la tendrá que llevar, como la versión C#.
+   - `astro.exe --automation <url>`: ventana fuera de pantalla, sin activarse ni barra de tareas; cada navegación
+     terminada se anota en `%TEMP%\astro-spike.log`.
+   - **Medición** (example.com, 12 s, oculto): `astro.exe` **3,5 MB privados** (17,5 MB working set, 0,05 s de
+     procesador) contra 75 MB y 11,5 s del `Navegador.exe` C#; exe de 0,34 MB. WebView2: 6 procesos, 171 MB (la
+     página es mínima; no se compara con los 566 MB de C#, que tenía pestañas reales).
+
+## Compilar
+```
+cd D:\Repos\Navegador\rust
+cargo build --release -p astro
+cargo test -p astro-core
+target\release\astro.exe --automation https://example.com
+```
+En la bash de omp, `cargo` no está en el PATH: usar `/c/Users/gonza/.cargo/bin/cargo.exe`. Si vuelve un problema de
+enlace, la salida de fondo es instalar Visual Studio Build Tools (pide administrador) y pasar a
+`x86_64-pc-windows-msvc`.
 
 ## Próximos pasos (plan por etapas)
-1. Que el spike compile y abra; medir memoria privada de `astro.exe` contra los 75 MB de Navegador.exe.
+1. ~~Que el spike compile y abra; medir memoria~~ (hecho, punto 5).
 2. Portar `Navegador.Core` a `astro-core` con sus tests (Settings, HibernationPolicy, BlockList, HttpsUpgrade,
    UrlInput, InternalPages, BrowserData, SessionStore, EventLog, PageCosts, SnapshotFiles, MeetingSites, MeetingMix,
    IntegrationStore, VozProtocol). Sin Glossary/Phrasebook/PhraseSegmenter/MeetingNotes: son del traductor.

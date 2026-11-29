@@ -1,6 +1,13 @@
-# Cadena de Windows sin Visual Studio: rustup con host x86_64-pc-windows-gnu (enlaza con su propio gcc
-# "self-contained"). Lo único que falta es un dlltool que funcione: el de GNU que trae rustup necesita un ensamblador
-# que no viene, así que se usa el de LLVM de llvm-mingw (github.com/mstorsjo/llvm-mingw, release 20261117,
-# descomprimido en D:\Tools\llvm-mingw, sin instalar nada como administrador).
+# Cadena de Windows sin Visual Studio: rustup con host x86_64-pc-windows-gnu, que compila con su propio gcc
+# "self-contained", más dos piezas de llvm-mingw (github.com/mstorsjo/llvm-mingw, release 20261117, descomprimido en
+# D:\Tools\llvm-mingw, sin instalar nada como administrador):
+# - dlltool: el de GNU que trae rustup necesita un ensamblador que no viene; se usa llvm-dlltool.
+# - enlazador: con `-B` el gcc de rustup ejecuta el `ld` de llvm-mingw, que es lld. El GNU ld 2.44 de rustup arma mal
+#   la tabla de importación cuando dos crates traen bibliotecas raw-dylib de la misma DLL (p. ej. `windows` y
+#   `windows-core` con kernel32.dll): esas ranuras quedan fuera de todo descriptor, Windows no las completa y el exe
+#   cae antes de `main` (0xC0000005). Ese gcc no entiende `-fuse-ld=lld` (se lo pasa al enlazador): basta con `-B`.
 [target.x86_64-pc-windows-gnu]
-rustflags = ["-C", "dlltool=D:/Tools/llvm-mingw/bin/llvm-dlltool.exe"]
+rustflags = [
+  "-C", "dlltool=D:/Tools/llvm-mingw/bin/llvm-dlltool.exe",
+  "-C", "link-arg=-BD:/Tools/llvm-mingw/bin/",
+]
