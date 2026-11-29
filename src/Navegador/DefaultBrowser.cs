@@ -60,6 +60,24 @@ public static class DefaultBrowser
         NotifyShell();
     }
 
+    /// <summary>
+    /// Si Astro es el predeterminado para https (lo que eligió el usuario en Configuración). Windows guarda la elección
+    /// en UserChoice; un valor que no se puede leer cuenta como "no".
+    /// </summary>
+    public static bool IsDefault()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+            return string.Equals(k?.GetValue("ProgId") as string, UrlProgId, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException)
+        {
+            return false;
+        }
+    }
+
     public static void Unregister()
     {
         Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\" + UrlProgId, throwOnMissingSubKey: false);

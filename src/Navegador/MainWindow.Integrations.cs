@@ -40,10 +40,11 @@ public partial class MainWindow
 
     private void ApprovalDeny_Click(object sender, RoutedEventArgs e) => AnswerApproval(false);
 
-    private void ForgetApps()
+    /// <param name="owner">Ventana sobre la que se pregunta (Ajustes la pasa para que el aviso salga encima suyo).</param>
+    internal void ForgetApps(Window? owner = null)
     {
         if (_app.Api is not { } api) return;
-        if (_app.AutomationScript is null && MessageBox.Show(this,
+        if (_app.AutomationScript is null && MessageBox.Show(owner ?? this,
                 $"¿Olvidar las {api.GrantCount} apps conectadas? Se desconectan y la próxima vez vuelven a pedir permiso.",
                 "Astro", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         api.RevokeAll();

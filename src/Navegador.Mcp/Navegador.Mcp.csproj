@@ -1,15 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Servidor MCP opcional (fase 6.3): un LLM maneja el navegador a través de la API local pública. El navegador no lo
-       necesita para nada. Sin dependencias: sólo .NET. -->
+  <!-- Servidor MCP de Astro: una IA (Claude, Cursor, omp…) maneja el navegador y sus datos a través de la API local
+       pública. Astro no lo necesita para nada; viaja en su subcarpeta mcp\ (ver Navegador.csproj) y se conecta a las
+       IAs desde Ajustes → IA y apps conectadas. Sin dependencias: sólo .NET. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>navegador-mcp</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <Product>Astro</Product>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Igual que Astro: Windows x64, usa el .NET instalado (no se lleva su propia copia). -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
   </PropertyGroup>
 
 </Project>

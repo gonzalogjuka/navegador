@@ -5,7 +5,11 @@ using System.Text.Json;
 namespace Navegador.Core;
 
 /// <summary>Permiso que la persona le dio a una app local. Del token sólo se guarda su SHA-256.</summary>
-public sealed record IntegrationGrant(string App, string TokenSha256, List<string> Scopes, DateTime CreatedUtc);
+public sealed record IntegrationGrant(string App, string TokenSha256, List<string> Scopes, DateTime CreatedUtc)
+{
+    /// <summary>Permisos que la app pidió después y la persona rechazó: no se le vuelven a preguntar.</summary>
+    public List<string> Denied { get; set; } = [];
+}
 
 /// <summary>
 /// Apps locales autorizadas a usar la API (integrations.json). Una app se conecta la primera vez sin token, la persona
@@ -35,6 +39,30 @@ public sealed class IntegrationStore
         return Grants.FirstOrDefault(g => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(g.TokenSha256), h));
     }
 
+    /// <summary>
+    /// Amplía el permiso de una app ya conectada (mismo token): la persona aprobó los permisos nuevos que pidió.
+    /// Devuelve false si el token no existe.
+    /// </summary>
+    public bool AddScopes(string? token, IEnumerable<string> scopes)
+    {
+        if (Find(token) is not { } grant) return false;
+        foreach (var s in scopes)
+        {
+            if (!grant.Scopes.Contains(s)) grant.Scopes.Add(s);
+            grant.Denied.Remove(s);
+        }
+        return true;
+    }
+
+    /// <summary>La persona rechazó los permisos nuevos: la app sigue con los que tenía y no se le vuelven a preguntar.</summary>
+    public bool DenyScopes(string? token, IEnumerable<string> scopes)
+    {
+        if (Find(token) is not { } grant) return false;
+        foreach (var s in scopes)
+            if (!grant.Scopes.Contains(s) && !grant.Denied.Contains(s)) grant.Denied.Add(s);
+        return true;
+    }
+
     public void RevokeAll() => Grants.Clear();
 
     public void Save(string path)
@@ -48,7 +76,11 @@ public sealed class IntegrationStore
         try
         {
             var s = File.Exists(path) ? JsonSerializer.Deserialize<IntegrationStore>(File.ReadAllText(path)) : null;
-            if (s is not null) s.Grants ??= [];
+            if (s is not null)
+            {
+                s.Grants ??= [];
+                foreach (var g in s.Grants) g.Denied ??= []; // "Denied": null en un archivo tocado a mano
+            }
             return s ?? new();
         }
         catch (JsonException)

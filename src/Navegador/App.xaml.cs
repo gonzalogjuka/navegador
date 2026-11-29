@@ -66,6 +66,7 @@ public partial class App : Application
         if (automation is not null) _services.EnsureLog(); // la prueba siempre deja log (también arrancando en privada)
         _services.DeletePrivateProfiles();
         var services = _services;
+        _ = services.Sync; // la sincronización se crea acá, en el hilo de la UI, antes que la API; arranca con la primera ventana normal
         _instance.Listen(request => Dispatcher.InvokeAsync(() => services.HandleRequest(request)));
         if (settings.ApiEnabled)
         {
@@ -89,6 +90,7 @@ public partial class App : Application
         if (_services?.NormalWindowOpened == true) _services.SaveData();
         _services?.Api?.Dispose();
         _services?.KillVoz();
+        _services?.Sync.Stop(); // si quedó algo sin subir: una última vuelta con tope de 3 s
         _services?.DeletePrivateProfilesOnExit();
         _services?.Log.Event("record_stop");
         _services?.Log.Dispose();

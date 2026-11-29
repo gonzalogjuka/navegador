@@ -24,6 +24,7 @@ public sealed class ApiServer(AppServices app) : IDisposable
     private readonly List<TcpListener> _listeners = [];
     private readonly List<ApiSession> _sessions = [];
     private IntegrationStore _store = new();
+    private readonly object _storeLock = new(); // las sesiones corren en hilos del pool
 
     public int Port { get; private set; }
 
@@ -34,8 +35,10 @@ public sealed class ApiServer(AppServices app) : IDisposable
     {
         [IntegrationStore.MeetingAudio] = "recibir tu voz en las pestañas con modo reunión y mandar la voz traducida",
         [ApiMethods.TabsRead] = "ver tus pestañas (título y dirección) y leer el texto de las páginas (nunca las de ventanas privadas)",
-        [ApiMethods.TabsControl] = "abrir sitios web y cambiar de pestaña",
+        [ApiMethods.TabsControl] = "abrir sitios web, cambiar de pestaña, navegar, recargar y cerrar pestañas",
         [ApiMethods.MeetingControl] = "activar o desactivar el modo reunión",
+        [ApiMethods.DataRead] = "ver tus favoritos, tu historial y el estado de la sincronización",
+        [ApiMethods.DataWrite] = "agregar y quitar favoritos y sincronizar con tu cuenta",
     };
 
     public void Start()
@@ -71,7 +74,7 @@ public sealed class ApiServer(AppServices app) : IDisposable
     /// <summary>Olvida todos los permisos y corta las apps conectadas.</summary>
     public void RevokeAll()
     {
-        _store.RevokeAll();
+        lock (_storeLock) _store.RevokeAll();
         SaveStore();
         lock (_sessions) foreach (var s in _sessions) s.Abort();
         app.Log.Event("api_revoke_all");
@@ -139,26 +142,42 @@ public sealed class ApiServer(AppServices app) : IDisposable
         throw new InvalidDataException("cabecera demasiado larga");
     }
 
-    internal IntegrationGrant? FindGrant(string? token) => _store.Find(token);
+    internal IntegrationGrant? FindGrant(string? token)
+    {
+        lock (_storeLock) return _store.Find(token);
+    }
 
     internal string Grant(string appName, IReadOnlyList<string> scopes)
     {
-        var token = _store.Grant(appName, scopes, DateTime.UtcNow);
+        string token;
+        lock (_storeLock) token = _store.Grant(appName, scopes, DateTime.UtcNow);
         SaveStore();
         return token;
     }
 
-    internal async Task<bool> RequestApprovalAsync(string appName, IReadOnlyList<string> scopes)
+    /// <summary>La persona aprobó (o rechazó) los permisos nuevos que pidió una app ya conectada.</summary>
+    internal void AnswerMoreScopes(string token, IReadOnlyList<string> scopes, bool allowed)
     {
-        if (Approve is not { } approve) return false;
+        lock (_storeLock)
+        {
+            if (allowed) _store.AddScopes(token, scopes);
+            else _store.DenyScopes(token, scopes);
+        }
+        SaveStore();
+    }
+
+    /// <summary>true = permitido, false = rechazado, null = nadie contestó en 2 minutos (o no hay ventana).</summary>
+    internal async Task<bool?> RequestApprovalAsync(string appName, IReadOnlyList<string> scopes)
+    {
+        if (Approve is not { } approve) return null;
         var asked = await Application.Current.Dispatcher.InvokeAsync(() => approve(appName, scopes));
         var answer = await Task.WhenAny(asked, Task.Delay(TimeSpan.FromMinutes(2), _cts.Token).ContinueWith(_ => false));
-        return await answer;
+        return answer == asked ? await asked : null;
     }
 
     private void SaveStore()
     {
-        try { _store.Save(app.Paths.Integrations); }
+        try { lock (_storeLock) _store.Save(app.Paths.Integrations); }
         catch (IOException ex) { app.Log.Event("api_error", ("where", "save_integrations"), ("message", ex.Message)); }
     }
 
@@ -202,13 +221,27 @@ internal sealed class ApiSession(ApiServer server, AppServices app, WebSocket ws
             if (server.FindGrant(token) is { } grant)
             {
                 scopes = grant.Scopes.ToArray();
+                // Ampliación: la app ya tiene permiso pero ahora pide algo más (p. ej. una versión nueva del MCP). Se
+                // pregunta sólo por lo nuevo; lo que la persona ya rechazó una vez no se vuelve a preguntar.
+                var more = wants.Where(ApiServer.ScopeDescriptions.ContainsKey).Distinct()
+                    .Except(grant.Scopes).Except(grant.Denied).ToArray();
+                if (more.Length > 0)
+                {
+                    app.Log.Event("api_approval_asked", ("app", _name), ("scopes", string.Join(",", more)), ("more", true));
+                    // Sin respuesta (la persona no estaba mirando) no se anota como rechazo: se vuelve a preguntar.
+                    if (await server.RequestApprovalAsync(_name, more) is { } allowed)
+                    {
+                        server.AnswerMoreScopes(token!, more, allowed);
+                        if (allowed) scopes = [.. scopes, .. more];
+                    }
+                }
                 Send(new { type = "welcome", app = _name, scopes });
             }
             else
             {
                 var asked = wants.Where(ApiServer.ScopeDescriptions.ContainsKey).Distinct().ToArray();
                 app.Log.Event("api_approval_asked", ("app", _name), ("scopes", string.Join(",", asked)));
-                if (asked.Length == 0 || !await server.RequestApprovalAsync(_name, asked))
+                if (asked.Length == 0 || await server.RequestApprovalAsync(_name, asked) != true)
                 {
                     app.Log.Event("api_denied", ("app", _name));
                     Send(new { type = "denied" });
@@ -243,7 +276,7 @@ internal sealed class ApiSession(ApiServer server, AppServices app, WebSocket ws
                 }
                 else if (TryParseCall(data, out var id, out var method, out var args))
                 {
-                    var reply = await ApiMethods.CallAsync(scopes, method, args);
+                    var reply = await ApiMethods.CallAsync(app, scopes, method, args);
                     app.Log.Event("api_call", ("app", _name), ("method", method), ("ok", reply.Error is null));
                     Send(reply.Error is null
                         ? (object)new { type = "result", id, result = reply.Result }

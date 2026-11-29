@@ -161,9 +161,15 @@ public partial class MainWindow : Window
         if (_app.TakeAutomationScript() is { } script) await RunAutomationAsync(script);
     }
 
+    /// <summary>
+    /// Argumentos con los que arrancó el motor. Todas las ventanas comparten el proceso de WebView2 y tienen que crearlo
+    /// con las mismas opciones: un cambio en los ajustes vale recién al reiniciar (Ajustes lo compara con esto).
+    /// </summary>
+    internal static string? EngineArguments { get; private set; }
+
     private Task<CoreWebView2Environment> CreateEnvironmentAsync() =>
         CoreWebView2Environment.CreateAsync(null, _app.Paths.WebViewData,
-            new CoreWebView2EnvironmentOptions(_settings.BrowserArguments));
+            new CoreWebView2EnvironmentOptions(EngineArguments ??= _settings.BrowserArguments));
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
@@ -184,6 +190,8 @@ public partial class MainWindow : Window
         _app.Voz.Changed -= OnMeetingsChanged;
         foreach (var t in _tabs) LeaveMeeting(t, null);
         foreach (var t in _tabs) t.WebView?.Dispose();
+        // Sin ventanas de Astro, Ajustes no queda sola (la app terminaría recién al cerrarla).
+        if (!Application.Current.Windows.OfType<MainWindow>().Any(w => w != this)) SettingsWindow.CloseIfOpen();
     }
 
     private void SaveSession()
@@ -1195,9 +1203,10 @@ public partial class MainWindow : Window
         RefreshChrome();
     }
 
-    private async Task ClearBrowsingDataAsync(bool confirm = true)
+    /// <param name="owner">Ventana sobre la que se pregunta (Ajustes la pasa para que el aviso salga encima suyo).</param>
+    internal async Task ClearBrowsingDataAsync(bool confirm = true, Window? owner = null)
     {
-        if (confirm && MessageBox.Show(this,
+        if (confirm && MessageBox.Show(owner ?? this,
                 "Se borran el historial, las cookies (vas a tener que volver a iniciar sesión), la caché y los datos que guardan los sitios.\n\nLas pestañas abiertas y los favoritos quedan.",
                 "Borrar datos de navegación", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel)
             != MessageBoxResult.OK) return;
@@ -1213,16 +1222,9 @@ public partial class MainWindow : Window
         _active?.Core?.Reload();
     }
 
-    private void OpenSettings() =>
-        Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_app.Paths.Settings}\"") { UseShellExecute = false });
-
-    /// <summary>Registra el navegador (HKCU) y abre Configuración en su página: ahí se elige como predeterminado.</summary>
-    private void MakeDefaultBrowser()
-    {
-        DefaultBrowser.Register(Environment.ProcessPath!);
-        _log.Event("default_browser_registered");
-        Process.Start(new ProcessStartInfo(DefaultBrowser.SettingsUri) { UseShellExecute = true });
-    }
+    /// <summary>Abre Ajustes (una sola ventana para toda la app), opcionalmente en una sección: "general", "cuenta",
+    /// "privacidad", "rendimiento", "extensiones", "extensiones/traductor", "ia", "avanzado".</summary>
+    internal void OpenSettings(string? section = null) => SettingsWindow.Open(_app, section);
 
     private async void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -1446,13 +1448,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Imprimir", "Ctrl+P", () => core?.ShowPrintUI(), isSite));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Borrar datos de navegación…", "Ctrl+Shift+Supr", () => _ = ClearBrowsingDataAsync(), !_isPrivate));
-        menu.Items.Add(Item("Ajustes (se aplican al reiniciar)", null, OpenSettings));
-        menu.Items.Add(Item("Abrir carpeta de datos y registros", null,
-            () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_app.Paths.Root}\"") { UseShellExecute = false })));
-        if (!_isPrivate)
-            menu.Items.Add(Item("Hacer navegador predeterminado…", null, MakeDefaultBrowser));
-        if (!_isPrivate && _app.Api is { } api)
-            menu.Items.Add(Item($"Olvidar apps conectadas ({api.GrantCount})…", null, ForgetApps, api.GrantCount > 0));
+        menu.Items.Add(Item("Ajustes", null, () => OpenSettings()));
         if (_app.AutomationScript is not null)
         {
             // Prueba automática: el menú no se abre (Windows lo traería al borde de la pantalla); se dibuja en la captura.

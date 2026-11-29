@@ -13,3 +13,8 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# PBKDF2 con 600.000 vueltas sin optimizar tarda demasiado en las pruebas: las dependencias se compilan optimizadas
+# también en debug.
+[profile.dev.package."*"]
+opt-level = 3

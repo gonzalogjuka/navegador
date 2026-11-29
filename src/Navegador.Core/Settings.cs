@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Navegador.Core;
 
@@ -73,8 +75,35 @@ public sealed class Settings
     /// dijeron tus modismos (sólo expresiones sueltas, nunca la conversación; nunca en ventanas privadas).
     /// </summary>
     public bool VozExpresiones { get; set; } = true;
+    /// <summary>Sincronización con la cuenta (sync.json): qué se lleva esta PC. Lo apagado acá no se sube ni se baja,
+    /// pero lo que haya en la cuenta queda.</summary>
+    public bool SyncBookmarks { get; set; } = true;
+    public bool SyncHistory { get; set; } = true;
+    public bool SyncSettings { get; set; } = true;
+    /// <summary>
+    /// Cuándo cambió por última vez algún ajuste de los que se sincronizan (lo estampa <see cref="Save(string)"/>).
+    /// Null en una PC nueva: ahí ganan los ajustes de la cuenta.
+    /// </summary>
+    public DateTime? UpdatedUtc { get; set; }
+
+    /// <summary>Se guardó un cambio hecho en esta PC (no los que trae la sincronización).</summary>
+    public event Action? Saved;
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    /// <summary>Ajustes propios de cada PC: no viajan con la cuenta.</summary>
+    public static readonly IReadOnlySet<string> MachineOnly = new HashSet<string>
+    {
+        nameof(RamBudgetMb), nameof(ApiEnabled), nameof(ApiPort), nameof(BrowserArguments), nameof(UpdatedUtc),
+        nameof(SyncBookmarks), nameof(SyncHistory), nameof(SyncSettings),
+    };
+
+    private static readonly PropertyInfo[] Values = typeof(Settings)
+        .GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanRead && p.CanWrite).ToArray();
+    private static readonly PropertyInfo[] Synced = Values.Where(p => !MachineOnly.Contains(p.Name)).ToArray();
+
+    /// <summary>Los ajustes sincronizables tal como se guardaron o cargaron por última vez (para saber si cambiaron).</summary>
+    private string? _savedSyncJson;
 
     public bool IsAllowed(string? host) =>
         !string.IsNullOrEmpty(host) && AllowSites.Contains(host, StringComparer.OrdinalIgnoreCase);
@@ -87,7 +116,59 @@ public sealed class Settings
         return true;
     }
 
+    /// <summary>Vuelve todos los ajustes a los de fábrica (no toca <see cref="UpdatedUtc"/>: lo estampa el próximo Save).</summary>
+    public void ResetToDefaults()
+    {
+        var d = new Settings();
+        foreach (var p in Values)
+            if (p.Name != nameof(UpdatedUtc)) p.SetValue(this, p.GetValue(d));
+    }
+
+    /// <summary>Los ajustes que viajan con la cuenta (todos menos <see cref="MachineOnly"/>), con los nombres de settings.json.</summary>
+    public JsonObject ToSyncJson()
+    {
+        var o = new JsonObject();
+        foreach (var p in Synced) o[p.Name] = JsonSerializer.SerializeToNode(p.GetValue(this), p.PropertyType);
+        return o;
+    }
+
+    /// <summary>
+    /// Aplica ajustes que vinieron de la cuenta con su fecha. Las claves de esta PC, las desconocidas (de otra versión)
+    /// y los valores inválidos se ignoran; lo que falta queda como está.
+    /// </summary>
+    public void ApplySyncJson(JsonObject settings, DateTime? updatedUtc)
+    {
+        foreach (var p in Synced)
+        {
+            if (settings[p.Name] is not { } node) continue;
+            try
+            {
+                if (node.Deserialize(p.PropertyType) is { } value) p.SetValue(this, value);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException) { }
+        }
+        Sanitize();
+        UpdatedUtc = updatedUtc;
+        _savedSyncJson = ToSyncJson().ToJsonString();
+    }
+
+    /// <summary>
+    /// Guarda un cambio hecho en esta PC: si cambió algún ajuste sincronizable, estampa <see cref="UpdatedUtc"/>; avisa
+    /// <see cref="Saved"/> (la sincronización se entera).
+    /// </summary>
     public void Save(string path)
+    {
+        var synced = ToSyncJson().ToJsonString();
+        if (synced != _savedSyncJson) UpdatedUtc = DateTime.UtcNow;
+        _savedSyncJson = synced;
+        Write(path);
+        Saved?.Invoke();
+    }
+
+    /// <summary>Guarda lo que dejó la sincronización: no estampa la fecha ni avisa <see cref="Saved"/>.</summary>
+    public void SaveFromSync(string path) => Write(path);
+
+    private void Write(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
@@ -105,7 +186,14 @@ public sealed class Settings
             s = new();
         }
         s.Sanitize();
-        if (!File.Exists(path)) s.Save(path);
+        s._savedSyncJson = s.ToSyncJson().ToJsonString();
+        if (!File.Exists(path)) s.Write(path); // PC nueva: sin fecha, así ganan los ajustes de la cuenta
+        else if (s.UpdatedUtc is null && s._savedSyncJson != new Settings().ToSyncJson().ToJsonString())
+        {
+            // settings.json de antes de la 0.10 (sin fecha) con cambios: cuentan desde la última vez que se escribió.
+            try { s.UpdatedUtc = File.GetLastWriteTimeUtc(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         return s;
     }
 

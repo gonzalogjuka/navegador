@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.9.3</Version>
+    <Version>0.10.0</Version>
     <!-- Nombre visible: Astro (lo que muestran Windows y el instalador). El ejecutable, los espacios de nombres y la
          carpeta de datos siguen llamándose Navegador. -->
     <Product>Astro</Product>
@@ -37,10 +37,24 @@
     <!-- Sólo para que se restaure y compile antes: Astro no usa su código, lo lanza como proceso. -->
     <ProjectReference Include="..\Astro.Voz\Astro.Voz.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+  <!-- OutDir puede venir absoluto (dotnet build -o): Combine lo deja tal cual; si es relativo, lo cuelga del proyecto. -->
   <Target Name="VozAlCompilar" AfterTargets="Build">
-    <MSBuild Projects="..\Astro.Voz\Astro.Voz.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(MSBuildProjectDirectory)\$(OutDir)voz\" />
+    <MSBuild Projects="..\Astro.Voz\Astro.Voz.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(OutDir)'))voz\" />
   </Target>
   <Target Name="VozAlPublicar" AfterTargets="Publish">
     <MSBuild Projects="..\Astro.Voz\Astro.Voz.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(PublishDir)voz\" />
+  </Target>
+
+  <!-- El servidor MCP (src/Navegador.Mcp → navegador-mcp.exe) también es un programa aparte: lo lanzan las IAs (Claude,
+       Cursor, omp) que se conectan desde Ajustes → IA y apps conectadas. Viaja en la subcarpeta mcp\ para que sus
+       archivos (net8.0, sin WPF) nunca pisen los de Astro. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Navegador.Mcp\Navegador.Mcp.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="McpAlCompilar" AfterTargets="Build">
+    <MSBuild Projects="..\Navegador.Mcp\Navegador.Mcp.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(OutDir)'))mcp\" />
+  </Target>
+  <Target Name="McpAlPublicar" AfterTargets="Publish">
+    <MSBuild Projects="..\Navegador.Mcp\Navegador.Mcp.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(PublishDir)mcp\" />
   </Target>
 </Project>

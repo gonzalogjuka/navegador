@@ -1,10 +1,12 @@
-// navegador-mcp: servidor MCP (stdio, JSON-RPC 2.0 por línea) que le da a un LLM herramientas para el navegador.
-// Opcional: el navegador anda igual sin esto. Usa sólo la API local pública (docs/API.md), con su propio permiso: la
-// primera vez el navegador muestra "«navegador-mcp» quiere conectarse…" y la persona decide.
-//   navegador-mcp [--data-dir <carpeta del navegador>] [--token-file <archivo>]
-// Ejemplo para Claude Desktop / Claude Code (mcpServers): {"navegador": {"command": "C:\\...\\navegador-mcp.exe"}}
+// navegador-mcp: servidor MCP de Astro (stdio, JSON-RPC 2.0 por línea) que le da a una IA herramientas para el navegador
+// y sus datos (pestañas, favoritos, historial, sincronización). Opcional: Astro anda igual sin esto. Usa sólo la API
+// local pública (docs/API.md), con su propio permiso: la primera vez Astro muestra "«Astro MCP» quiere conectarse…" y la
+// persona decide. Viaja con Astro en la subcarpeta mcp\ y se conecta a las IAs desde Ajustes → IA y apps conectadas.
+//   navegador-mcp [--data-dir <carpeta de datos de Astro>] [--token-file <archivo>]
+// Configuración a mano (mcpServers de Claude Desktop, Claude Code, Cursor): {"astro": {"command": "C:\\...\\mcp\\navegador-mcp.exe", "args": []}}
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -41,19 +43,47 @@ while (await stdin.ReadLineAsync() is { } line)
 static class Mcp
 {
     private const string Protocol = "2025-06-18";
+    public const string Version = "0.2.0";
+
+    private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private const string TabId = "id de la pestaña (de list_tabs)";
+    private const string TabIdOrActive = "id de la pestaña (de list_tabs); si se omite, la pestaña activa";
 
     private static readonly (string Name, string Description, JsonObject Schema)[] Tools =
     [
-        ("list_tabs", "Lista las pestañas abiertas del navegador (id, título, dirección, si está activa, dormida o en modo reunión). No incluye ventanas privadas.",
+        ("list_tabs", "Lista las pestañas abiertas en Astro: id, título, dirección, si es la activa, su estado (Live = cargada, Suspended o Discarded = dormida) y si está en modo reunión. Nunca incluye las ventanas privadas.",
             Schema()),
-        ("read_page", "Devuelve el texto visible de una página (por defecto, la pestaña activa). Una pestaña dormida hay que activarla primero con activate_tab.",
-            Schema(("tab", "integer", "id de la pestaña (de list_tabs); vacío = la activa", false))),
-        ("open_url", "Abre un sitio web (http o https) en una pestaña nueva y la activa.",
-            Schema(("url", "string", "dirección http:// o https://", true))),
+        ("read_page", "Devuelve el texto visible de una página abierta (por defecto, la pestaña activa), hasta 100 000 caracteres. Una pestaña dormida hay que despertarla antes con activate_tab.",
+            Schema(("tab", "integer", TabIdOrActive, false))),
+        ("open_url", "Abre un sitio web (sólo http o https) en una pestaña nueva y la pone al frente. Devuelve el id de la pestaña.",
+            Schema(("url", "string", "dirección completa, http:// o https://", true))),
+        ("navigate", "Lleva una pestaña ya abierta a otra dirección (sólo http o https), en vez de abrir una nueva. Por defecto, la pestaña activa.",
+            Schema(("url", "string", "dirección completa, http:// o https://", true), ("tab", "integer", TabIdOrActive, false))),
         ("activate_tab", "Pone una pestaña al frente (si estaba dormida, se despierta).",
-            Schema(("tab", "integer", "id de la pestaña (de list_tabs)", true))),
+            Schema(("tab", "integer", TabId, true))),
+        ("go_back", "Vuelve a la página anterior en una pestaña, como el botón Atrás. Por defecto, la pestaña activa.",
+            Schema(("tab", "integer", TabIdOrActive, false))),
+        ("go_forward", "Avanza a la página siguiente en una pestaña, como el botón Adelante. Por defecto, la pestaña activa.",
+            Schema(("tab", "integer", TabIdOrActive, false))),
+        ("reload", "Recarga una pestaña. Por defecto, la pestaña activa.",
+            Schema(("tab", "integer", TabIdOrActive, false))),
+        ("close_tab", "Cierra una pestaña. No cierra la última pestaña de una ventana (eso lo decide la persona).",
+            Schema(("tab", "integer", TabId, true))),
         ("set_meeting_mode", "Activa o desactiva el modo reunión (micrófono virtual para traducir la voz) en una pestaña. Recarga la página: conviene antes de entrar a la reunión.",
-            Schema(("on", "boolean", "true para activar, false para desactivar", true), ("tab", "integer", "id de la pestaña; vacío = la activa", false))),
+            Schema(("on", "boolean", "true para activar, false para desactivar", true), ("tab", "integer", TabIdOrActive, false))),
+        ("list_bookmarks", "Lista los favoritos de Astro (dirección y título), en el orden en que los ve la persona.",
+            Schema()),
+        ("add_bookmark", "Agrega un sitio a los favoritos de Astro (sólo http o https). Si ya estaba, no lo duplica: con title le cambia el título, sin title lo deja como está.",
+            Schema(("url", "string", "dirección completa, http:// o https://", true), ("title", "string", "título a mostrar; si se omite, el de la página si ya se visitó, o la dirección", false))),
+        ("remove_bookmark", "Quita un sitio de los favoritos de Astro.",
+            Schema(("url", "string", "dirección del favorito, como la devuelve list_bookmarks", true))),
+        ("search_history", "Busca en el historial de Astro (una entrada por página: dirección, título, última visita en UTC y cantidad de visitas), de la más reciente a la más vieja. Sin query devuelve lo último visitado. Nunca incluye lo visto en ventanas privadas.",
+            Schema(("query", "string", "texto a buscar en la dirección o el título (sin distinguir mayúsculas)", false), ("limit", "integer", "cuántas entradas devolver: 50 si se omite, hasta 500", false))),
+        ("sync_status", "Estado de la sincronización de Astro con la cuenta de la persona (favoritos, historial y ajustes entre PCs, cifrados): si hay cuenta conectada, el usuario de GitHub, si ya se ingresó la frase en esta PC, la última sincronización (UTC) y el último error.",
+            Schema()),
+        ("sync_now", "Sincroniza ahora favoritos, historial y ajustes de Astro con la cuenta de la persona. Requiere que la cuenta ya esté conectada en Astro (Ajustes → Cuenta).",
+            Schema()),
     ];
 
     public static async Task<JsonNode> HandleAsync(BrowserLink link, JsonNode id, string method, JsonNode? p)
@@ -65,8 +95,11 @@ static class Mcp
                 {
                     ["protocolVersion"] = p?["protocolVersion"]?.GetValue<string>() ?? Protocol,
                     ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                    ["serverInfo"] = new JsonObject { ["name"] = "navegador", ["version"] = "0.1.0" },
-                    ["instructions"] = "Herramientas para el navegador Navegador de esta PC. Sólo ve ventanas normales, nunca las privadas.",
+                    ["serverInfo"] = new JsonObject { ["name"] = "astro", ["version"] = Version },
+                    ["instructions"] = "Herramientas para Astro, el navegador web de esta PC: ver, abrir, navegar y cerrar pestañas, leer páginas, " +
+                                       "manejar favoritos, buscar en el historial y sincronizar con la cuenta de la persona. Astro sólo muestra sus " +
+                                       "ventanas normales: las privadas no existen para estas herramientas. Si una herramienta dice que falta un " +
+                                       "permiso, es porque la persona no lo dio en Astro.",
                 });
             case "ping":
                 return Result(id, new JsonObject());
@@ -99,8 +132,19 @@ static class Mcp
             "list_tabs" => ("tabs.list", new JsonObject()),
             "read_page" => ("page.text", Pick(a, "tab")),
             "open_url" => ("tabs.open", Pick(a, "url")),
+            "navigate" => ("tabs.navigate", Pick(a, "tab", "url")),
             "activate_tab" => ("tabs.activate", Pick(a, "tab")),
+            "go_back" => ("tabs.back", Pick(a, "tab")),
+            "go_forward" => ("tabs.forward", Pick(a, "tab")),
+            "reload" => ("tabs.reload", Pick(a, "tab")),
+            "close_tab" => ("tabs.close", Pick(a, "tab")),
             "set_meeting_mode" => ("meeting.set", Pick(a, "tab", "on")),
+            "list_bookmarks" => ("bookmarks.list", new JsonObject()),
+            "add_bookmark" => ("bookmarks.add", Pick(a, "url", "title")),
+            "remove_bookmark" => ("bookmarks.remove", Pick(a, "url")),
+            "search_history" => ("history.search", Pick(a, "query", "limit")),
+            "sync_status" => ("sync.status", new JsonObject()),
+            "sync_now" => ("sync.now", new JsonObject()),
             _ => ("", new JsonObject()),
         };
         if (method == "") return ($"herramienta desconocida: {tool}", true);
@@ -109,10 +153,13 @@ static class Mcp
             var result = await link.CallAsync(method, prms);
             if (method == "page.text" && result is JsonObject page)
                 return ($"{page["title"]}\n{page["url"]}\n\n{page["text"]}" + (page["truncated"]?.GetValue<bool>() == true ? "\n\n[texto recortado]" : ""), false);
-            return (result?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "ok", false);
+            return (result?.ToJsonString(Pretty) ?? "ok", false);
         }
         catch (BrowserException ex)
         {
+            if (ex.Message.StartsWith("falta el permiso", StringComparison.Ordinal))
+                return ($"{ex.Message}: la persona no se lo dio a esta IA en Astro. Para volver a pedirlo: en Astro, ⋮ → Ajustes → " +
+                        "IA y apps conectadas → Olvidar apps conectadas, y aprobar el pedido que aparece al usar la próxima herramienta.", true);
             return (ex.Message, true);
         }
     }
@@ -145,10 +192,13 @@ static class Mcp
 
 sealed class BrowserException(string message) : Exception(message);
 
-/// <summary>Conexión con la API local del navegador; se rehace sola si el navegador se cerró y volvió.</summary>
+/// <summary>Conexión con la API local de Astro; se rehace sola si Astro se cerró y volvió.</summary>
 sealed class BrowserLink(string dataDir, string tokenFile)
 {
-    private static readonly string[] Wants = ["tabs.read", "tabs.control", "meeting.control"];
+    /// <summary>Nombre que ve la persona en la barra de permiso de Astro.</summary>
+    private const string AppName = "Astro MCP";
+    private const string NotRunning = "Astro no está abierto (o tiene la API apagada en los ajustes).";
+    private static readonly string[] Wants = ["tabs.read", "tabs.control", "meeting.control", "data.read", "data.write"];
     private readonly SemaphoreSlim _connectLock = new(1, 1);
     private readonly Dictionary<long, TaskCompletionSource<JsonNode>> _pending = [];
     private ClientWebSocket? _ws;
@@ -162,18 +212,18 @@ sealed class BrowserLink(string dataDir, string tokenFile)
         {
             if (_ws?.State == WebSocketState.Open && _welcome is { IsCompleted: true } done && await done is null) return;
             var info = Path.Combine(dataDir, "api.json");
-            if (!File.Exists(info)) throw new BrowserException("El navegador no está abierto (o tiene la API apagada en los ajustes).");
+            if (!File.Exists(info)) throw new BrowserException(NotRunning);
             var url = JsonNode.Parse(await File.ReadAllTextAsync(info))!["url"]!.GetValue<string>();
             _ws?.Dispose();
             var ws = _ws = new ClientWebSocket();
             try { await ws.ConnectAsync(new Uri(url), CancellationToken.None); }
-            catch (WebSocketException) { throw new BrowserException("El navegador no está abierto (o tiene la API apagada en los ajustes)."); }
+            catch (WebSocketException) { throw new BrowserException(NotRunning); }
             var welcome = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             _welcome = welcome.Task;
             _ = ReceiveLoopAsync(ws, welcome);
             var token = File.Exists(tokenFile) ? (await File.ReadAllTextAsync(tokenFile)).Trim() : null;
-            await SendAsync(ws, new JsonObject { ["type"] = "hello", ["app"] = "navegador-mcp", ["token"] = token, ["wants"] = new JsonArray(Wants.Select(w => (JsonNode)w).ToArray()) });
-            Console.Error.WriteLine("navegador-mcp: esperando el permiso en el navegador…");
+            await SendAsync(ws, new JsonObject { ["type"] = "hello", ["app"] = AppName, ["token"] = token, ["wants"] = new JsonArray(Wants.Select(w => (JsonNode)w).ToArray()) });
+            Console.Error.WriteLine("navegador-mcp: esperando el permiso en Astro…");
             if (await welcome.Task is { } problem) throw new BrowserException(problem);
         }
         finally { _connectLock.Release(); }
@@ -225,7 +275,7 @@ sealed class BrowserLink(string dataDir, string tokenFile)
                         welcome.TrySetResult(null);
                         break;
                     case "denied":
-                        welcome.TrySetResult("La persona no le dio permiso a navegador-mcp en el navegador.");
+                        welcome.TrySetResult("La persona no le dio permiso a esta IA en Astro.");
                         break;
                     case "result":
                         var id = m["id"]!.GetValue<long>();

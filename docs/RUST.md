@@ -19,10 +19,31 @@
    ensamblador (`as`) que no viene.
 3. **Workspace** en `rust/`: `Cargo.toml` (miembros `astro-core` y `astro`, edición 2024, perfil release con LTO),
    `rust/.cargo/config.toml` (`-C dlltool=D:/Tools/llvm-mingw/bin/llvm-dlltool.exe`).
-   - `astro-core`: vacío todavía (sólo `version()`), con serde y serde_json.
+   - `astro-core`: módulo `sync` (ver punto 4) y `version()`.
    - `astro`: **spike** en `src/main.rs`: ventana Win32 + una vista WebView2 (crates `windows` 0.61 y
      `webview2-com` 0.39) que navega a una URL. Sirve para confirmar que la cadena compila y enlaza y para medir la
      memoria propia.
+4. **Sincronización con la cuenta de GitHub en `astro-core::sync`** (29/11, para la 0.10.0), compatible con la versión
+   C# (`src/Navegador.Core/Sync`): las dos leen y escriben el mismo `astro-sync.json` del mismo Gist secreto.
+   - `crypto`: AES-256-GCM, clave PBKDF2-HMAC-SHA256 de la frase (600.000 vueltas, salt de 16 bytes que crea el primer
+     dispositivo), nonce nuevo en cada escritura, AAD `astro-sync/1`. Sólo crates RustCrypto puros (`aes-gcm`,
+     `pbkdf2`, `sha2`) + `base64` + `getrandom`: nada de C, compila con la cadena GNU.
+   - `payload`: el texto plano en camelCase (favoritos, lápidas, historial, `historyClearedUtc`, ajustes como objeto
+     JSON opaco con claves de C# en PascalCase y en su orden, `serde_json` con `preserve_order`). `dates`: fechas como
+     el formato "o" de .NET (fracción hasta 7 dígitos sin ceros finales, `Z`).
+   - `merge`: función pura con las mismas reglas que `SyncMerge.Merge` de C# (URL normalizadas con el crate `url`;
+     favoritos con lápidas de 90 días; historial por máximos, recorte a 2000 y borrado que no vuelve; ajustes por el
+     `settingsUpdatedUtc` más nuevo; tipo apagado = queda lo remoto). `same_content` compara como conjuntos (sin
+     fecha, PC ni orden): si lo mezclado no cambia lo de la cuenta, `sync_once` no sube nada. Al portar los favoritos,
+     cambiar el título de uno existente tiene que poner su `addedUtc` en ahora, como en C#.
+   - `github`: trait `GitHub` (Device Flow con scope `gist`, buscar/crear/actualizar el gist) + `MemoryGitHub` para
+     las pruebas, `unlock` (frase → clave, comprueba contra la cuenta) y `sync_once`. El cliente HTTP real
+     (`github::http::HttpGitHub`, `ureq` 3 con el TLS de Windows) está detrás del feature `net`: compila
+     (`cargo build -p astro-core --features net`) pero todavía no se probó contra GitHub (falta el Client ID de la
+     OAuth App, hoy `PENDIENTE` igual que en C#).
+   - Pruebas: `cargo test -p astro-core` (ida y vuelta, frase incorrecta, vector fijo generado por C#, casos de mezcla,
+     dos PCs contra el mismo gist en memoria). Las dependencias se compilan optimizadas también en debug
+     (`[profile.dev.package."*"]`) para que las 600.000 vueltas no tarden.
 
 ## Dónde se frenó
 - Probado y descartado: enlazar con el clang de llvm-mingw (`lld: unable to find library -lgcc_eh / -lgcc`).
@@ -53,4 +74,24 @@
    permisos, buscar, zoom, descargas, imprimir, ventana privada, una sola instancia, navegador predeterminado, motor de
    repuesto, barra de carga.
 5. API local (WebSocket) y MCP; modo reunión con el `astro-voz.exe` de C#.
-6. Pruebas ocultas equivalentes a `--automation` y comparación con la versión C# antes de reemplazarla.
+6. **Ventana de Ajustes por secciones** (como la de C# 0.10.0, que reemplaza abrir `settings.json` en el Bloc de
+   notas): mismas secciones y textos que la versión C# (general e inicio, búsqueda, privacidad y bloqueo, rendimiento y
+   memoria, cuenta y sincronización, IA/MCP y API local, reuniones), con el botón **Hacer predeterminado** (navegador
+   predeterminado) y **Restablecer ajustes** con confirmación (`Settings.ResetToDefaults()`: todo a los valores de
+   fábrica). Ventana nativa, sin JavaScript.
+7. **Panel de extensiones con un apartado por extensión**: cada extensión es una fila propia con su nombre y un solo
+   detalle corto (p. ej. Traductor de reuniones: "Traduce las reuniones de Meet, Zoom y Teams"); nada de varios
+   checks por extensión. Las opciones finas van a su sección de Ajustes.
+8. **Cuenta de GitHub y sincronización cifrada**: conectar con Device Flow (copiar el código, abrir
+   github.com/login/device), pedir la frase ("creá una frase" si la cuenta está vacía, "la frase que usaste" si ya hay
+   datos), sincronizar favoritos, historial y ajustes (cada uno se puede apagar; no pestañas) con debounce de ~20 s
+   después de cada cambio, y "Desconectar" (borra token y clave locales; los datos de la cuenta quedan). Token y clave
+   guardados con DPAPI. Usa `astro-core::sync` (ya hecho) y el mismo gist que la versión C#: se puede pasar de una a
+   otra sin perder nada. Falta: `HttpGitHub` probado contra GitHub y el servicio con hilo propio que avise a la UI.
+9. **MCP nativo**: el servidor MCP (`navegador-mcp.exe` en C#; en Rust otro binario del workspace) con los métodos
+   nuevos de la API local: `bookmarks.list/add/remove`, `history.search`, `sync.status/now`,
+   `tabs.close/navigate/back/forward/reload`; permisos nuevos `data.read` (ver favoritos e historial) y `data.write`
+   (agregar/quitar favoritos y sincronizar). Las ventanas privadas siguen invisibles para la API. Botón en Ajustes que
+   registra Astro en Claude Desktop, Claude Code, Cursor y omp (`mcpServers["astro"]` en el JSON de cada uno,
+   conservando el resto y con copia `.bak` antes de escribir), igual que `McpRegistration` de C#.
+10. Pruebas ocultas equivalentes a `--automation` y comparación con la versión C# antes de reemplazarla.

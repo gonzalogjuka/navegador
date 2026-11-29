@@ -64,6 +64,43 @@ public class BrowserDataTests
         File.WriteAllText(path, "{roto");
         Assert.Empty(BrowserData.Load(path).Bookmarks);
     }
+
+    [Fact]
+    public void Removing_a_bookmark_leaves_a_tombstone_that_readding_clears()
+    {
+        var d = new BrowserData();
+        Assert.True(d.AddBookmark("https://a.com", null, T0));
+        Assert.False(d.AddBookmark("https://a.com/", "https://a.com/", T0)); // ya estaba igual
+        Assert.True(d.AddBookmark("https://a.com/", "A", T0.AddMinutes(1)));   // cambio de título
+        Assert.Equal(new Bookmark("https://a.com/", "A", T0.AddMinutes(1)), Assert.Single(d.Bookmarks));
+
+        Assert.True(d.RemoveBookmark("https://a.com", T0.AddMinutes(2)));
+        Assert.False(d.RemoveBookmark("https://a.com", T0.AddMinutes(3)));
+        Assert.Equal(new RemovedBookmark("https://a.com/", T0.AddMinutes(2)), Assert.Single(d.RemovedBookmarks));
+
+        Assert.True(d.ToggleBookmark("https://a.com/", "A", T0.AddMinutes(4)));
+        Assert.Empty(d.RemovedBookmarks);
+        Assert.Equal(T0.AddMinutes(4), Assert.Single(d.Bookmarks).AddedUtc);
+        Assert.False(d.AddBookmark("file:///C:/x.txt", "x", T0));
+    }
+
+    [Fact]
+    public void Old_data_json_without_dates_still_loads_and_clear_is_remembered()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("navegador-data").FullName, "data.json");
+        File.WriteAllText(path, """{"Bookmarks":[{"Url":"https://a.com/","Title":"A"}],"History":[]}""");
+        var d = BrowserData.Load(path);
+        Assert.Equal(new Bookmark("https://a.com/", "A", default), Assert.Single(d.Bookmarks));
+        Assert.Empty(d.RemovedBookmarks);
+        Assert.Null(d.HistoryClearedUtc);
+
+        d.AddVisit("https://b.com/", "B", T0);
+        d.ClearHistory(T0.AddMinutes(1));
+        d.Save(path);
+        var loaded = BrowserData.Load(path);
+        Assert.Empty(loaded.History);
+        Assert.Equal(T0.AddMinutes(1), loaded.HistoryClearedUtc);
+    }
 }
 
 public class HttpsUpgradeTests

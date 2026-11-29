@@ -34,6 +34,18 @@ tabmenu 1
 wait 800
 shot c7-tabmenu
 closemenus
+extensions
+wait 800
+shot c7b-extensiones
+closemenus
+# Ajustes: se abre oculta como las demás ventanas de prueba y se captura sola
+settings general
+settingsshot c9-ajustes-general
+settings extensiones/traductor
+settingsshot c10-ajustes-traductor
+settings ia
+settingsshot c11-ajustes-ia
+settingsclose
 sleep 1
 wait 500
 private

@@ -233,94 +233,135 @@ public partial class MainWindow
         if (!meeting.MeetingMicLive) text += " · la página todavía no tomó el micrófono";
         MeetingText.Text = (meeting == tab ? "● Reunión · " : "● Reunión en otra pestaña · ") + label;
         MeetingText.Foreground = mix.TranslatorMissing ? MeetingWarnBrush : MeetingOnBrush;
-        MeetingPill.ToolTip = text + "\nClic: opciones del traductor";
+        MeetingPill.ToolTip = text + "\nClic: lo que escuchan los demás";
         MeetingPill.Visibility = Visibility.Visible;
     }
 
     private void Extensions_Click(object sender, RoutedEventArgs e) => ShowExtensionsMenu();
 
-    private void ShowExtensionsMenu()
+    private void ShowExtensionsMenu() => ShowToolbarMenu(BuildExtensionsMenu(_active), ExtensionsButton);
+
+    private void MeetingPill_Click(object sender, RoutedEventArgs e) => ShowMeetingMenu();
+
+    /// <summary>Menú de la píldora de la reunión: para la pestaña en reunión de esta ventana (la activa, o la que sea).</summary>
+    private void ShowMeetingMenu()
     {
-        var menu = BuildExtensionsMenu(_active);
-        menu.PlacementTarget = ExtensionsButton;
+        var meeting = _active is { InMeeting: true } active ? active : _tabs.FirstOrDefault(t => t.InMeeting);
+        if (meeting is not null) ShowToolbarMenu(BuildMeetingMenu(meeting), MeetingPill);
+    }
+
+    private void ShowToolbarMenu(ContextMenu menu, FrameworkElement anchor)
+    {
+        menu.PlacementTarget = anchor;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         if (_app.AutomationScript is not null)
         {
             // Prueba automática: el menú no se abre (Windows lo traería al borde de la pantalla); se dibuja en la captura.
             _openMenu = menu;
-            _menuAnchor = ExtensionsButton;
+            _menuAnchor = anchor;
             return;
         }
         menu.IsOpen = true;
     }
 
+    private MenuItem MenuLabel(string text) => new()
+    {
+        Header = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("MutedBrush"),
+        IsHitTestVisible = false, Focusable = false,
+    };
+
     /// <summary>
-    /// Panel de extensiones. Por ahora hay una, el traductor de reuniones (micrófono virtual + traductor incorporado):
-    /// se prende o apaga entera, y desde acá se activa en la pestaña y se elige qué voz escuchan los demás.
-    /// Sin submenús: todo a la vista en un solo panel.
+    /// Panel de extensiones: una fila por extensión (nombre, un detalle corto y su interruptor) y, debajo, sólo la
+    /// acción que importa en esta pestaña. Las opciones de cada extensión viven en su apartado de Ajustes: clic en la
+    /// fila (fuera del interruptor) lo abre.
     /// </summary>
     private ContextMenu BuildExtensionsMenu(BrowserTab? tab)
     {
         var menu = new ContextMenu();
-        MenuItem Label(string text) =>
-            new() { Header = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("MutedBrush"), IsHitTestVisible = false, Focusable = false };
-        MenuItem Check(string text, bool on, Action toggle)
-        {
-            var item = new MenuItem { Header = text, IsCheckable = true, IsChecked = on };
-            item.Click += (_, _) => toggle();
-            return item;
-        }
+        menu.Items.Add(MenuLabel("EXTENSIONES"));
 
-        menu.Items.Add(Label("EXTENSIONES"));
-        var title = new StackPanel { Margin = new Thickness(0, 2, 0, 2), MaxWidth = 320 };
-        title.Children.Add(new TextBlock { Text = "Traductor de reuniones", FontWeight = FontWeights.SemiBold });
-        title.Children.Add(new TextBlock
-        {
-            Text = "Hablás en español y en la reunión se escucha en inglés. Todo en esta PC.",
-            Foreground = (Brush)FindResource("MutedBrush"), FontSize = 12, TextWrapping = TextWrapping.Wrap,
-        });
-        menu.Items.Add(new MenuItem { Header = title, IsHitTestVisible = false, Focusable = false });
         var enabled = _settings.TraductorReuniones;
-        menu.Items.Add(Check("Activada", enabled, () => SetTraductorEnabled(!enabled)));
-        if (!enabled) return menu;
+        var toggle = new CheckBox
+        {
+            Style = (Style)FindResource("ToggleSwitch"), IsChecked = enabled, Margin = new Thickness(20, 0, 0, 0),
+            ToolTip = "Prender o apagar la extensión",
+        };
+        var row = new Grid { MinWidth = 290 };
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
+        text.Children.Add(new TextBlock { Text = "Traductor de reuniones", FontWeight = FontWeights.SemiBold });
+        text.Children.Add(new TextBlock
+        {
+            Text = "Español → inglés en Meet, Teams y Zoom", FontSize = 12, Foreground = (Brush)FindResource("MutedBrush"),
+        });
+        row.Children.Add(text);
+        Grid.SetColumn(toggle, 1);
+        row.Children.Add(toggle);
+        var extension = new MenuItem { Header = row, ToolTip = "Opciones del traductor" };
+        extension.Click += (_, _) => OpenSettings(SettingsWindow.TraductorSection);
+        menu.Items.Add(extension);
 
-        menu.Items.Add(Check("Prender sola en Meet, Teams, Zoom, Whereby y Jitsi", _settings.AutoMeeting, () =>
+        // La acción de esta pestaña: sólo con la extensión prendida. El interruptor la muestra u oculta sin cerrar el panel.
+        var actionSeparator = new Separator();
+        var inMeeting = tab is { InMeeting: true };
+        var action = new MenuItem
         {
-            _settings.AutoMeeting = !_settings.AutoMeeting;
-            _settings.Save(_app.Paths.Settings);
-        }));
+            Header = inMeeting ? "Dejar de traducir" : "Traducir esta reunión",
+            IsEnabled = inMeeting || tab is { InternalPage: null, Core: not null },
+            ToolTip = inMeeting ? "Recarga la página" : "Recarga la página: mejor antes de entrar a la reunión",
+        };
+        ToolTipService.SetShowOnDisabled(action, true);
+        action.Click += async (_, _) => { if (tab is not null) await SetMeetingAsync(tab, !inMeeting); };
+        void ShowAction(bool on) =>
+            actionSeparator.Visibility = action.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ShowAction(enabled);
+        toggle.Click += (_, _) =>
+        {
+            var on = toggle.IsChecked == true;
+            SetTraductorEnabled(on);
+            ShowAction(on);
+        };
+        menu.Items.Add(actionSeparator);
+        menu.Items.Add(action);
+
         menu.Items.Add(new Separator());
-        if (tab is { InMeeting: true })
+        var manage = new MenuItem { Header = "Administrar extensiones" };
+        manage.Click += (_, _) => OpenSettings(SettingsWindow.ExtensionsSection);
+        menu.Items.Add(manage);
+        return menu;
+    }
+
+    /// <summary>Menú de la píldora de la reunión: qué voz escuchan los demás y dejar de traducir.</summary>
+    private ContextMenu BuildMeetingMenu(BrowserTab tab)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(MenuLabel("LO QUE ESCUCHAN LOS DEMÁS"));
+        foreach (var (voice, label) in new[]
+                 {
+                     (MeetingVoice.Auto, "Automático: traducida si hay traductor"),
+                     (MeetingVoice.Translated, "Sólo la traducida"),
+                     (MeetingVoice.Both, "Traducida con tu voz de fondo"),
+                     (MeetingVoice.Original, "Sólo tu voz original"),
+                 })
         {
-            menu.Items.Add(Label("LO QUE ESCUCHAN LOS DEMÁS"));
-            foreach (var (voice, label) in new[]
-                     {
-                         (MeetingVoice.Auto, "Automático: traducida si hay traductor"),
-                         (MeetingVoice.Translated, "Sólo la traducida"),
-                         (MeetingVoice.Both, "Traducida con tu voz de fondo"),
-                         (MeetingVoice.Original, "Sólo tu voz original"),
-                     })
-            {
-                var v = voice;
-                menu.Items.Add(Check(label, tab.MeetingVoice == v, () => SetMeetingVoice(tab, v)));
-            }
-            menu.Items.Add(new Separator());
-            var off = new MenuItem { Header = "Desactivar en esta pestaña (recarga la página)" };
-            off.Click += async (_, _) => await SetMeetingAsync(tab, false);
-            menu.Items.Add(off);
+            var v = voice;
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = tab.MeetingVoice == v };
+            item.Click += (_, _) => SetMeetingVoice(tab, v);
+            menu.Items.Add(item);
         }
-        else
-        {
-            var canMeet = tab is { InternalPage: null, Core: not null };
-            var on = new MenuItem { Header = "Activar en esta pestaña (recarga la página)", IsEnabled = canMeet };
-            on.Click += async (_, _) => await SetMeetingAsync(tab!, true);
-            menu.Items.Add(on);
-        }
+        menu.Items.Add(new Separator());
+        var off = new MenuItem { Header = "Dejar de traducir", ToolTip = "Recarga la página" };
+        off.Click += async (_, _) => await SetMeetingAsync(tab, false);
+        menu.Items.Add(off);
+        var options = new MenuItem { Header = "Opciones del traductor" };
+        options.Click += (_, _) => OpenSettings(SettingsWindow.TraductorSection);
+        menu.Items.Add(options);
         return menu;
     }
 
     /// <summary>Prende o apaga la extensión en todas las ventanas; apagarla saca del modo reunión a las pestañas que lo tengan.</summary>
-    private void SetTraductorEnabled(bool on)
+    internal void SetTraductorEnabled(bool on)
     {
         _settings.TraductorReuniones = on;
         _settings.Save(_app.Paths.Settings);

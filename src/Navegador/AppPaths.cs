@@ -18,6 +18,8 @@ public sealed record AppPaths(string Root)
     public string ApiInfo => Path.Combine(Root, "api.json");
     /// <summary>Modelos de voz del traductor (se bajan la primera vez; no tienen nada personal).</summary>
     public string VozModels => Path.Combine(Root, "modelos");
+    /// <summary>Cuenta de la sincronización: usuario, gist y fechas; el token y la clave van protegidos con DPAPI.</summary>
+    public string Sync => Path.Combine(Root, "sync.json");
 
     /// <summary>
     /// Prefijo de los perfiles de WebView2 de las ventanas privadas. Sólo se usan en modo InPrivate, así que no heredan

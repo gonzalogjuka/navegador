@@ -3,6 +3,20 @@ name = "astro-core"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# Cliente HTTP real de GitHub (Device Flow + Gists). Sin este feature queda sólo el trait y la versión en memoria
+# de las pruebas.
+net = ["dep:ureq"]
+
 [dependencies]
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
+base64 = { version = "0.23.1", default-features = false, features = ["alloc"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "now"] }
+getrandom = { version = "0.4.3", default-features = false }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# preserve_order: el objeto de ajustes es opaco y tiene que volver a escribirse en el mismo orden que lo dejó C#.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = { version = "0.11.2", default-features = false }
+ureq = { version = "3", optional = true, default-features = false, features = ["native-tls", "json"] }
+url = "2.5.9"

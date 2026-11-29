@@ -24,6 +24,12 @@ public sealed class AppServices(AppPaths paths, Settings settings, BlockList blo
     public void KillVoz() => _voz?.Kill();
     /// <summary>API local para apps de la PC; null si está apagada en los ajustes.</summary>
     public Api.ApiServer? Api { get; set; }
+    /// <summary>
+    /// Cuenta y sincronización de favoritos, historial y ajustes (Sync/SyncService.cs). Lo crea App.OnStartup en el hilo
+    /// de la UI; arranca con la primera ventana normal (nunca con --automation ni en una corrida sólo privada).
+    /// </summary>
+    public Sync.SyncService Sync => _sync ??= new(this);
+    private Sync.SyncService? _sync;
 
     /// <summary>Pedido de permiso de una app local: lo muestra la ventana normal (o la que haya).</summary>
     public Task<bool> AskApprovalAsync(string appName, IReadOnlyList<string> scopes)
@@ -65,10 +71,12 @@ public sealed class AppServices(AppPaths paths, Settings settings, BlockList blo
         return AutomationScript;
     }
 
+    /// <summary>Guarda favoritos e historial y avisa a la sincronización.</summary>
     public void SaveData()
     {
         try { Data.Save(Paths.Data); }
         catch (IOException ex) { Log.Event("error", ("where", "save_data"), ("message", ex.Message)); }
+        Sync.NotifyLocalChange();
     }
 
     public void RetirePrivateProfile() => PrivateProfileName = NewPrivateProfileName();
@@ -123,6 +131,7 @@ public sealed class AppServices(AppPaths paths, Settings settings, BlockList blo
         {
             NormalWindowOpened = true;
             EnsureLog();
+            Sync.Start();
         }
         var w = new MainWindow(this, startUrl, isPrivate);
         if (AutomationScript is not null)

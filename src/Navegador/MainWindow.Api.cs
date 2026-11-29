@@ -29,4 +29,38 @@ public partial class MainWindow
     internal Task ActivateForApiAsync(BrowserTab tab) => ActivateAsync(tab);
 
     internal Task SetMeetingForApiAsync(BrowserTab tab, bool on) => SetMeetingAsync(tab, on);
+
+    internal Task CloseForApiAsync(BrowserTab tab)
+    {
+        _log.Event("api_close", ("tab_id", tab.Id));
+        return CloseTabAsync(tab, animate: false);
+    }
+
+    internal void NavigateForApi(BrowserTab tab, string url)
+    {
+        _log.Event("api_navigate", ("tab_id", tab.Id), ("host", BrowserTab.HostOf(url)));
+        Navigate(tab, url);
+    }
+
+    /// <summary>Atrás (o adelante) en el historial de la pestaña. false si no hay adónde ir.</summary>
+    internal bool GoForApi(BrowserTab tab, bool back)
+    {
+        if (tab.Core is not { } core || !(back ? core.CanGoBack : core.CanGoForward)) return false;
+        if (back) core.GoBack();
+        else core.GoForward();
+        return true;
+    }
+
+    internal void ReloadForApi(BrowserTab tab)
+    {
+        if (tab.InternalPage is not null) Navigate(tab, tab.Url); // las páginas propias se vuelven a armar
+        else tab.Core?.Reload();
+    }
+
+    /// <summary>Cambiaron los favoritos: se rearman las páginas propias abiertas (nueva pestaña, historial) y la estrella.</summary>
+    internal void RefreshDataForApi()
+    {
+        foreach (var t in _tabs.Where(t => t.InternalPage is not null && t.Core is not null)) Navigate(t, t.Url);
+        RefreshChrome();
+    }
 }
