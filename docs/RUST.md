@@ -61,6 +61,21 @@
    - **Medición** (example.com, 12 s, oculto): `astro.exe` **3,5 MB privados** (17,5 MB working set, 0,05 s de
      procesador) contra 75 MB y 11,5 s del `Navegador.exe` C#; exe de 0,34 MB. WebView2: 6 procesos, 171 MB (la
      página es mínima; no se compara con los 566 MB de C#, que tenía pestañas reales).
+6. **`Navegador.Core` portado a `astro-core`** (29/11): `settings`, `hibernation`, `page_costs`, `session_store`,
+   `snapshot_files`, `event_log`, `browser_data`, `internal_pages`, `url_input`, `https_upgrade`, `block_list`,
+   `meeting_sites`, `meeting_mix`, `integration_store` (incluye `AudioFrame` y `WebSocketHandshake`, con SHA-1 propio),
+   `mcp_config` (incluye lo de `McpRegistration` de C#: rutas de cada IA, `.bak` y reemplazo atómico) y `voz_protocol`
+   (el pipe con `astro-voz.exe`). Glossary/Phrasebook/PhraseSegmenter/MeetingNotes quedan en C# con el traductor.
+   - Todos los casos de las pruebas C# portados, más idas y vueltas de cada archivo: lo que escribe C# se lee y se
+     vuelve a escribir con los mismos bytes (el `data.json` real se probó así). 123 pruebas en `cargo test -p astro-core`.
+   - `net_json`: único escritor de JSON, igual a System.Text.Json (sangría de 2 espacios, `\r\n`, escapes de
+     `JavaScriptEncoder.Default` y del relajado que usa el archivo de las IAs, doubles como .NET). Todo JSON de Astro
+     pasa por ahí.
+   - Diferencias conocidas, todas en archivos dañados o raros: un `null` en `AllowSites` o propiedades duplicadas
+     dejan los valores de fábrica (C# los aceptaba); `Title`/campos de texto en `null` se reescriben como `""`; una
+     fecha sin `Z` que no sea la por defecto se reescribe con `Z`; en el JSON de las IAs los números se reformatean
+     (`1.0` → `1`; igualarlo pide `arbitrary_precision` de serde_json); archivos en UTF-16 no se leen (sólo UTF-8 con o
+     sin BOM). La hora local la pasa quien llama (chrono no tiene el feature `clock`).
 
 ## Compilar
 ```
@@ -75,9 +90,7 @@ enlace, la salida de fondo es instalar Visual Studio Build Tools (pide administr
 
 ## Próximos pasos (plan por etapas)
 1. ~~Que el spike compile y abra; medir memoria~~ (hecho, punto 5).
-2. Portar `Navegador.Core` a `astro-core` con sus tests (Settings, HibernationPolicy, BlockList, HttpsUpgrade,
-   UrlInput, InternalPages, BrowserData, SessionStore, EventLog, PageCosts, SnapshotFiles, MeetingSites, MeetingMix,
-   IntegrationStore, VozProtocol). Sin Glossary/Phrasebook/PhraseSegmenter/MeetingNotes: son del traductor.
+2. ~~Portar `Navegador.Core` a `astro-core`~~ (hecho, punto 6).
 3. Ventana: barra de título propia (DWM + WM_NCCALCSIZE/WM_NCHITTEST), pestañas y barra dibujadas con Direct2D y
    DirectWrite (íconos de Segoe Fluent Icons), barra de dirección como control EDIT nativo en oscuro, menús nativos en
    modo oscuro. Decidir antes con Gonzalo si Direct2D propio o Slint (licencia libre con atribución).
