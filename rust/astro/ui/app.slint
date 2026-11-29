@@ -1,0 +1,407 @@
+// Ventana principal de Astro: pestañas en la barra de título (como Chrome y Edge), barra de herramientas y el hueco
+// de la página, donde Rust pone la vista WebView2 de la pestaña activa (ventana hija encima de esta). Medidas y colores
+// de la versión C# (MainWindow.xaml + Theme.xaml).
+
+import { AboutSlint } from "std-widgets.slint";
+
+export struct TabData {
+    title: string,
+    loading: bool,
+    sleeping: bool,
+}
+
+global Theme {
+    out property <color> background: #202124;
+    out property <color> toolbar: #35363A;
+    out property <color> toolbar-private: #3B2E58;
+    out property <color> hover: #2D2E31;
+    out property <color> foreground: #E8EAED;
+    out property <color> tab-text: #BDC1C6;
+    out property <color> muted: #9AA0A6;
+    out property <color> placeholder: #80868B;
+    out property <color> accent: #8AB4F8;
+    out property <color> close-hover: #C42B1C;
+    out property <string> icons: "Segoe Fluent Icons";
+}
+
+// Botón de un solo ícono (Segoe Fluent Icons), como IconButton de C#.
+component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <length> glyph-size: 14px;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.has-hover && root.enabled ? Theme.hover.brighter(20%) : transparent;
+    animate background { duration: 120ms; }
+    Text {
+        text: root.glyph;
+        font-family: Theme.icons;
+        font-size: root.glyph-size;
+        color: root.enabled ? Theme.foreground : Theme.placeholder;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Minimizar, maximizar y cerrar: 46×40 como los de Windows 11.
+component CaptionButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> is-close;
+    callback clicked;
+    width: 46px;
+    height: 40px;
+    background: !touch.has-hover ? transparent : root.is-close ? Theme.close-hover : Theme.hover.brighter(20%);
+    animate background { duration: 100ms; }
+    Text {
+        text: root.glyph;
+        font-family: Theme.icons;
+        font-size: 10px;
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <TabData> data;
+    in property <bool> active;
+    callback select;
+    callback close;
+    width: 210px;
+    height: 34px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    background: root.active ? Theme.toolbar : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: 120ms; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.select();
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
+                root.close();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 8px;
+        alignment: stretch;
+        Rectangle {
+            width: 16px;
+            // Sin favicon: un globo. Cargando: un punto que late en lugar del ícono.
+            Text {
+                visible: !root.data.loading;
+                text: "\u{E774}";
+                font-family: Theme.icons;
+                font-size: 13px;
+                color: #80868B;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                visible: root.data.loading;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.accent;
+                opacity: root.data.loading ? 0.35 + 0.65 * abs(sin(animation-tick() / 900ms * 360deg)) : 0;
+            }
+        }
+        Text {
+            text: root.data.title;
+            overflow: elide;
+            vertical-alignment: center;
+            color: root.active || touch.has-hover ? Theme.foreground : Theme.tab-text;
+            opacity: root.data.sleeping ? 0.6 : 1;
+            horizontal-stretch: 1;
+        }
+        Text {
+            visible: root.data.sleeping;
+            text: "\u{E708}";
+            font-family: Theme.icons;
+            font-size: 11px;
+            color: Theme.accent;
+            vertical-alignment: center;
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            glyph: "\u{E711}";
+            glyph-size: 10px;
+            clicked => { root.close(); }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    no-frame: true;
+    in property <string> window-title: "Astro";
+    title: root.window-title;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 480px;
+    min-height: 320px;
+    background: Theme.background;
+    default-font-family: "Segoe UI";
+    default-font-size: 13px;
+
+    in property <[TabData]> tabs;
+    in property <int> active-tab;
+    in-out property <string> address;
+    in property <bool> win-maximized;
+    in property <bool> is-private;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <bool> loading;
+    in property <bool> bookmarked;
+    // Borde para redimensionar con el mouse (la ventana no tiene marco de Windows). En 0 cuando está maximizada.
+    out property <length> resize-border: root.win-maximized ? 0px : 5px;
+    // Dónde empieza la página: Rust pone ahí la vista WebView2.
+    out property <length> content-top: tab-bar.height + toolbar.height;
+    out property <bool> address-focused: address-input.has-focus;
+    in-out property <bool> show-about;
+
+    callback select-tab(int);
+    callback close-tab(int);
+    callback new-tab();
+    callback navigate(string);
+    callback back();
+    callback forward();
+    callback reload();
+    callback toggle-bookmark();
+    callback open-menu();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    callback start-drag();
+    // "n", "s", "e", "w", "ne", "nw", "se", "sw"
+    callback start-resize(string);
+
+    public function focus-address() {
+        address-input.focus();
+        address-input.select-all();
+    }
+
+    // Al navegar o cambiar de pestaña la barra deja de "estar escribiendo" y vuelve a mostrar la dirección.
+    public function blur-address() {
+        address-input.clear-focus();
+    }
+
+    VerticalLayout {
+        tab-bar := Rectangle {
+            height: 40px;
+            HorizontalLayout {
+                padding-left: 6px;
+                spacing: 0px;
+                if root.is-private: Text {
+                    text: "Privada";
+                    color: #C58AF9;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    width: self.preferred-width + 12px;
+                }
+                // Espacio para arrastrar la ventana detrás de las pestañas (doble clic: maximizar).
+                Rectangle {
+                    horizontal-stretch: 1;
+                    drag := TouchArea {
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                root.start-drag();
+                            }
+                        }
+                        double-clicked => { root.toggle-maximize(); }
+                    }
+                    HorizontalLayout {
+                        padding-top: 6px;
+                        alignment: start;
+                        spacing: 2px;
+                        for tab[i] in root.tabs: Tab {
+                            data: tab;
+                            active: i == root.active-tab;
+                            select => { root.select-tab(i); }
+                            close => { root.close-tab(i); }
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            glyph: "\u{E710}";
+                            clicked => { root.new-tab(); }
+                        }
+                    }
+                }
+                CaptionButton {
+                    glyph: "\u{E921}";
+                    clicked => { root.minimize(); }
+                }
+                CaptionButton {
+                    glyph: root.win-maximized ? "\u{E923}" : "\u{E922}";
+                    clicked => { root.toggle-maximize(); }
+                }
+                CaptionButton {
+                    glyph: "\u{E8BB}";
+                    is-close: true;
+                    clicked => { root.close-window(); }
+                }
+            }
+        }
+
+        toolbar := Rectangle {
+            height: 40px;
+            background: root.is-private ? Theme.toolbar-private : Theme.toolbar;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: #2A2B2E;
+            }
+            // Barra de carga: 2 px sobre el borde de abajo, una franja que cruza mientras la pestaña activa carga.
+            Rectangle {
+                y: parent.height - 2px;
+                height: 2px;
+                clip: true;
+                visible: root.loading;
+                Rectangle {
+                    width: parent.width * 0.3;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.accent;
+                    x: root.loading ? -self.width + mod(animation-tick() / 1200ms, 1) * (parent.width + self.width) : 0;
+                }
+            }
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 8px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 2px;
+                IconButton {
+                    glyph: "\u{E72B}";
+                    enabled: root.can-back;
+                    clicked => { root.back(); }
+                }
+                IconButton {
+                    glyph: "\u{E72A}";
+                    enabled: root.can-forward;
+                    clicked => { root.forward(); }
+                }
+                IconButton {
+                    glyph: root.loading ? "\u{E711}" : "\u{E72C}";
+                    clicked => { root.reload(); }
+                }
+                // Dirección: píldora redondeada; con foco, borde de acento.
+                address-box := Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: address-input.has-focus ? Theme.accent : transparent;
+                    background: address-touch.has-hover && !address-input.has-focus ? #28292C : Theme.background;
+                    address-touch := TouchArea {
+                        mouse-cursor: text;
+                        clicked => { root.focus-address(); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 2px;
+                        spacing: 4px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            Text {
+                                x: 0;
+                                visible: address-input.text == "";
+                                text: "Buscá o escribí una dirección";
+                                color: Theme.placeholder;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                                height: parent.height;
+                            }
+                            address-input := TextInput {
+                                text <=> root.address;
+                                single-line: true;
+                                font-size: 14px;
+                                color: Theme.foreground;
+                                selection-background-color: Theme.accent;
+                                selection-foreground-color: Theme.background;
+                                vertical-alignment: center;
+                                height: parent.height;
+                                accepted => { root.navigate(self.text); }
+                            }
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            width: 28px;
+                            height: 28px;
+                            glyph: root.bookmarked ? "\u{E735}" : "\u{E734}";
+                            clicked => { root.toggle-bookmark(); }
+                        }
+                    }
+                }
+                IconButton {
+                    glyph: "\u{E712}";
+                    clicked => { root.open-menu(); }
+                }
+            }
+        }
+
+        // Hueco de la página: lo tapa la vista WebView2 de la pestaña activa.
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    // Atribución de Slint (licencia libre "Royalty-free 2.0"): se abre desde el menú, "Acerca de".
+    if root.show-about: Rectangle {
+        background: #000000a0;
+        TouchArea {
+            clicked => { root.show-about = false; }
+        }
+        Rectangle {
+            width: 360px;
+            height: 260px;
+            border-radius: 12px;
+            background: Theme.toolbar;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: "Astro";
+                    font-size: 20px;
+                    font-weight: 600;
+                    color: Theme.foreground;
+                }
+                AboutSlint { }
+            }
+        }
+    }
+
+    // Bordes para redimensionar (encima de todo, sólo fuera de la página: la vista WebView2 deja ese margen libre).
+    if root.resize-border > 0: Rectangle {
+        TouchArea { x: 0; y: 0; width: root.resize-border; height: parent.height; mouse-cursor: ew-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("w"); } } }
+        TouchArea { x: parent.width - root.resize-border; y: 0; width: root.resize-border; height: parent.height; mouse-cursor: ew-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("e"); } } }
+        TouchArea { x: 0; y: 0; width: parent.width; height: root.resize-border; mouse-cursor: ns-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("n"); } } }
+        TouchArea { x: 0; y: parent.height - root.resize-border; width: parent.width; height: root.resize-border; mouse-cursor: ns-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("s"); } } }
+        TouchArea { x: 0; y: 0; width: 2 * root.resize-border; height: 2 * root.resize-border; mouse-cursor: nwse-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("nw"); } } }
+        TouchArea { x: parent.width - 2 * root.resize-border; y: 0; width: 2 * root.resize-border; height: 2 * root.resize-border; mouse-cursor: nesw-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("ne"); } } }
+        TouchArea { x: 0; y: parent.height - 2 * root.resize-border; width: 2 * root.resize-border; height: 2 * root.resize-border; mouse-cursor: nesw-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("sw"); } } }
+        TouchArea { x: parent.width - 2 * root.resize-border; y: parent.height - 2 * root.resize-border; width: 2 * root.resize-border; height: 2 * root.resize-border; mouse-cursor: nwse-resize;
+            pointer-event(e) => { if e.kind == PointerEventKind.down { root.start-resize("se"); } } }
+    }
+}

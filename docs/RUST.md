@@ -47,17 +47,19 @@
 
 5. **El spike compila, abre y navega** (29/11). Tres arreglos de la cadena:
    - `windows`/`windows-core` en 0.62, la versión que usa `webview2-com` 0.39.
-   - **Enlazador lld**: `rust/.cargo/config.toml` agrega `-C link-arg=-BD:/Tools/llvm-mingw/bin/` y el gcc de rustup
-     ejecuta el `ld` de llvm-mingw (lld). Con el GNU ld 2.44 de rustup, todo exe que use el crate `windows` caía antes
-     de `main` (0xC0000005): cuando dos crates traen bibliotecas raw-dylib de la misma DLL (`windows` y `windows-core`
-     con kernel32.dll), GNU ld deja esas ranuras de la IAT fuera de todo descriptor y Windows no las completa
-     (visto con `llvm-readobj --coff-imports` y `lldb` de llvm-mingw). `-fuse-ld=lld` no sirve: ese gcc se lo pasa al
-     enlazador.
+   - **Enlazador lld**: `rust/.cargo/config.toml` agrega `-C link-arg=-BD:/Tools/llvm-mingw/lld-gcc/` y el gcc de
+     rustup ejecuta ese `ld.exe`, que es lld (enlaces duros a `llvm-mingw\bin\ld.lld.exe` y sus DLL: no ocupan
+     espacio). Con el GNU ld 2.44 de rustup, todo exe que use el crate `windows` caía antes de `main` (0xC0000005):
+     cuando dos crates traen bibliotecas raw-dylib de la misma DLL (`windows` y `windows-core` con kernel32.dll), GNU
+     ld deja esas ranuras de la IAT fuera de todo descriptor y Windows no las completa (visto con
+     `llvm-readobj --coff-imports` y `lldb` de llvm-mingw). `-fuse-ld=lld` no sirve: ese gcc se lo pasa al enlazador.
+     Y el `ld` de `llvm-mingw\bin` es un script de shell que falla con muchos objetos ("Argument list too long").
+     Si se borra `D:\Tools\llvm-mingw\lld-gcc`, se rehace con `New-Item -ItemType HardLink` de `ld.exe` →
+     `bin\ld.lld.exe`, `libLLVM-23.dll`, `libc++.dll` y `libunwind.dll`.
    - `WebView2Loader.dll` al lado del exe: con GNU, `webview2-com-sys` la enlaza dinámica (sin ella: 0xC0000135).
      `rust/astro/build.rs` la copia a `target/<perfil>/` desde el registro de cargo, en la versión de `Cargo.lock`. El
      instalador la tendrá que llevar, como la versión C#.
-   - `astro.exe --automation <url>`: ventana fuera de pantalla, sin activarse ni barra de tareas; cada navegación
-     terminada se anota en `%TEMP%\astro-spike.log`.
+   - `--automation`: ventana fuera de pantalla, sin activarse ni barra de tareas (ver punto 7).
    - **Medición** (example.com, 12 s, oculto): `astro.exe` **3,5 MB privados** (17,5 MB working set, 0,05 s de
      procesador) contra 75 MB y 11,5 s del `Navegador.exe` C#; exe de 0,34 MB. WebView2: 6 procesos, 171 MB (la
      página es mínima; no se compara con los 566 MB de C#, que tenía pestañas reales).
@@ -76,13 +78,35 @@
      fecha sin `Z` que no sea la por defecto se reescribe con `Z`; en el JSON de las IAs los números se reformatean
      (`1.0` → `1`; igualarlo pide `arbitrary_precision` de serde_json); archivos en UTF-16 no se leen (sólo UTF-8 con o
      sin BOM). La hora local la pasa quien llama (chrono no tiene el feature `clock`).
+7. **Ventana con Slint** (29/11, elegido por Gonzalo; licencia libre "Royalty-free 2.0": la atribución es el
+   `AboutSlint` de "Acerca de Astro" en el menú). Renderizador por software, sin OpenGL.
+   - `astro/ui/app.slint`: pestañas en la barra de título (210×34, activa `#35363A`, hover, cerrar, clic del medio
+     cierra, punto que late mientras carga), `+`, espacio para arrastrar (doble clic maximiza), minimizar/maximizar/
+     cerrar propios, barra con atrás/adelante/recargar-detener, dirección en píldora (borde de acento con foco,
+     "Buscá o escribí una dirección"), favorito, menú y barra de carga de 2 px. Colores y medidas de la versión C#.
+   - `astro/src/browser.rs`: una vista WebView2 por pestaña, hija de la ventana de Slint; sólo la activa visible en
+     el hueco de la página. Título, dirección, atrás/adelante, carga, `window.open` → pestaña nueva, páginas internas
+     (nueva pestaña e historial de `astro-core`), favoritos en `data.json`. Los eventos de WebView2 se aplican en la
+     vuelta siguiente del bucle de Slint (`defer`) para no pisar un préstamo en curso.
+   - `shortcuts.rs`: Ctrl+T, Ctrl+W, Ctrl+L, Ctrl+Tab, Alt+←/→ y F5 con el foco en la página
+     (`AcceleratorKeyPressed`). Menú nativo de Windows (todavía sin modo oscuro).
+   - Sin marco de Windows: el borde de 5 px para redimensionar es de Slint (`drag_resize_window` de winit) y la vista
+     WebView2 lo deja libre (una ventana hija tapa los clics). Maximizada, la página ocupa todo.
+   - `--automation [--data-dir X] <url>`: recorrido oculto fijo (abre la URL, pestaña nueva, escribe `example.org` en
+     la barra, vuelve a la primera, captura de la interfaz en `%TEMP%\astro-ui.bmp`) con todo en
+     `%TEMP%\astro-automation.log`. Todavía no lee el archivo de pasos de la versión C# (punto 10 del plan).
+   - **Medición, mismo recorrido** (example.com + example.org, oculto, carpeta de datos vacía): `astro.exe`
+     **9,5 MB privados** contra **75,6 MB** del `Navegador.exe` C# 0.10.0; WebView2 140,7 MB contra 216,8 MB (C# además
+     precalienta una pestaña de repuesto). Exe de 11,9 MB.
+   - Comparada con la captura de la versión C#: mismas alturas, colores y forma; faltan el candado de la dirección y
+     el botón del traductor (etapas 4 y 5).
 
 ## Compilar
 ```
 cd D:\Repos\Navegador\rust
 cargo build --release -p astro
 cargo test -p astro-core
-target\release\astro.exe --automation https://example.com
+target\release\astro.exe --automation --data-dir %TEMP%\astro-prueba https://example.com
 ```
 En la bash de omp, `cargo` no está en el PATH: usar `/c/Users/gonza/.cargo/bin/cargo.exe`. Si vuelve un problema de
 enlace, la salida de fondo es instalar Visual Studio Build Tools (pide administrador) y pasar a
@@ -91,9 +115,7 @@ enlace, la salida de fondo es instalar Visual Studio Build Tools (pide administr
 ## Próximos pasos (plan por etapas)
 1. ~~Que el spike compile y abra; medir memoria~~ (hecho, punto 5).
 2. ~~Portar `Navegador.Core` a `astro-core`~~ (hecho, punto 6).
-3. Ventana: barra de título propia (DWM + WM_NCCALCSIZE/WM_NCHITTEST), pestañas y barra dibujadas con Direct2D y
-   DirectWrite (íconos de Segoe Fluent Icons), barra de dirección como control EDIT nativo en oscuro, menús nativos en
-   modo oscuro. Decidir antes con Gonzalo si Direct2D propio o Slint (licencia libre con atribución).
+3. ~~Ventana~~ (hecho con Slint, punto 7). Falta: menús en modo oscuro, ícono de la ventana, buscar en la página.
 4. Pestañas WebView2 con todo lo de la 0.9.3: dormir/descartar, tope de RAM, fotos, sesión, bloqueo, HTTPS primero,
    permisos, buscar, zoom, descargas, imprimir, ventana privada, una sola instancia, navegador predeterminado, motor de
    repuesto, barra de carga.

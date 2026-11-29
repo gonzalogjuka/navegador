@@ -2,12 +2,14 @@
 # "self-contained", más dos piezas de llvm-mingw (github.com/mstorsjo/llvm-mingw, release 20261117, descomprimido en
 # D:\Tools\llvm-mingw, sin instalar nada como administrador):
 # - dlltool: el de GNU que trae rustup necesita un ensamblador que no viene; se usa llvm-dlltool.
-# - enlazador: con `-B` el gcc de rustup ejecuta el `ld` de llvm-mingw, que es lld. El GNU ld 2.44 de rustup arma mal
-#   la tabla de importación cuando dos crates traen bibliotecas raw-dylib de la misma DLL (p. ej. `windows` y
+# - enlazador lld: con `-B` el gcc de rustup ejecuta el `ld.exe` de D:\Tools\llvm-mingw\lld-gcc, que es lld (enlaces
+#   duros a bin\ld.lld.exe y sus DLL; lld llamado "ld" usa el modo GNU/MinGW). El GNU ld 2.44 de rustup arma mal la
+#   tabla de importación cuando dos crates traen bibliotecas raw-dylib de la misma DLL (p. ej. `windows` y
 #   `windows-core` con kernel32.dll): esas ranuras quedan fuera de todo descriptor, Windows no las completa y el exe
-#   cae antes de `main` (0xC0000005). Ese gcc no entiende `-fuse-ld=lld` (se lo pasa al enlazador): basta con `-B`.
+#   cae antes de `main` (0xC0000005). Ese gcc no entiende `-fuse-ld=lld` (se lo pasa al enlazador), y el `ld` de
+#   llvm-mingw/bin es un script de shell que falla con listas de argumentos largas ("Argument list too long").
 [target.x86_64-pc-windows-gnu]
 rustflags = [
   "-C", "dlltool=D:/Tools/llvm-mingw/bin/llvm-dlltool.exe",
-  "-C", "link-arg=-BD:/Tools/llvm-mingw/bin/",
+  "-C", "link-arg=-BD:/Tools/llvm-mingw/lld-gcc/",
 ]

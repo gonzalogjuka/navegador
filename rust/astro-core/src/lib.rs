@@ -12,6 +12,7 @@ pub mod meeting_mix;
 pub mod meeting_sites;
 pub mod net_json;
 pub mod page_costs;
+pub mod paths;
 pub mod session_store;
 pub mod settings;
 pub mod snapshot_files;

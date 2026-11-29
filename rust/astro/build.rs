@@ -6,6 +6,8 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    slint_build::compile("ui/app.slint").expect("ui/app.slint");
+
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let lock = manifest.parent().unwrap().join("Cargo.lock");
     println!("cargo:rerun-if-changed={}", lock.display());
