@@ -128,6 +128,17 @@
    - Falta para igualar del todo: íconos de los sitios en las pestañas (hoy un globo), ícono de la ventana, y el
      archivo de pasos de `--automation` de C# (punto 10).
 
+## Para retomar (29/11 a la noche, Gonzalo: "dejalo para mañana")
+- Todo commiteado y pusheado en `main`. Etapas 1 a 4 hechas; la versión C# sigue siendo la instalada.
+- Primero, si Gonzalo lo pide: que pruebe la ventana a la vista (nunca se vio fuera de las pruebas ocultas):
+  `rust\target\release\astro.exe --data-dir %TEMP%\astro-prueba https://example.com` (carpeta temporal para no
+  compartir el perfil de WebView2 con la C# abierta). Mirar menús, arrastrar y redimensionar, F11, Ctrl+F.
+- Pendientes chicos de la etapa 4: íconos de los sitios en las pestañas (`ICoreWebView2_15::GetFavicon` en PNG →
+  `slint::Image`), ícono de la ventana (hook de atributos de winit con `navegador.ico`).
+- Próximo paso grande: **etapa 5**. API local por WebSocket (`src/Navegador/Api`, `docs/API.md`; en Rust ya están
+  `integration_store` con el apretón de manos WebSocket y `mcp_config`), el servidor MCP como binario propio del
+  workspace, y el modo reunión hablando con el `astro-voz.exe` de C# por su pipe (`astro-core::voz_protocol`).
+
 ## Compilar
 ```
 cd D:\Repos\Navegador\rust
