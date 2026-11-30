@@ -1,6 +1,7 @@
-// Ventana principal de Astro: pestañas en la barra de título (como Chrome y Edge), barra de herramientas y el hueco
-// de la página, donde Rust pone la vista WebView2 de la pestaña activa (ventana hija encima de esta). Medidas y colores
-// de la versión C# (MainWindow.xaml + Theme.xaml).
+// Ventana principal de Astro: pestañas en la barra de título (como Chrome y Edge), barra de herramientas, barra de
+// búsqueda y el hueco de la página, donde Rust pone la vista WebView2 de la pestaña activa (ventana hija encima de
+// esta). Lo que tiene que verse junto a la página (buscar, avisos) va en filas propias: nada de Slint se puede dibujar
+// encima de la vista WebView2. Medidas y colores de la versión C# (MainWindow.xaml + Theme.xaml).
 
 import { AboutSlint } from "std-widgets.slint";
 
@@ -20,6 +21,8 @@ global Theme {
     out property <color> muted: #9AA0A6;
     out property <color> placeholder: #80868B;
     out property <color> accent: #8AB4F8;
+    out property <color> warning: #FFA500;
+    out property <color> gold: #FFD700;
     out property <color> close-hover: #C42B1C;
     out property <string> icons: "Segoe Fluent Icons";
 }
@@ -29,6 +32,7 @@ component IconButton inherits Rectangle {
     in property <string> glyph;
     in property <length> glyph-size: 14px;
     in property <bool> enabled: true;
+    in property <color> glyph-color: Theme.foreground;
     callback clicked;
     width: 32px;
     height: 32px;
@@ -39,12 +43,45 @@ component IconButton inherits Rectangle {
         text: root.glyph;
         font-family: Theme.icons;
         font-size: root.glyph-size;
-        color: root.enabled ? Theme.foreground : Theme.placeholder;
+        color: root.enabled ? root.glyph-color : Theme.placeholder;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     touch := TouchArea {
         enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Botón chato con ícono y texto (escudo, zoom), como FlatButton de C#.
+component PillButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    in property <color> tint: Theme.muted;
+    callback clicked;
+    height: 26px;
+    width: row.preferred-width;
+    border-radius: 13px;
+    background: touch.has-hover ? Theme.hover.brighter(20%) : transparent;
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 5px;
+        Text {
+            text: root.glyph;
+            font-family: Theme.icons;
+            font-size: 13px;
+            color: root.tint;
+            vertical-alignment: center;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            font-size: 12px;
+            color: root.tint;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
         clicked => { root.clicked(); }
     }
 }
@@ -76,6 +113,7 @@ component Tab inherits Rectangle {
     in property <bool> active;
     callback select;
     callback close;
+    callback menu;
     width: 210px;
     height: 34px;
     border-top-left-radius: 8px;
@@ -90,6 +128,8 @@ component Tab inherits Rectangle {
                 root.select();
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
                 root.close();
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                root.menu();
             }
         }
     }
@@ -128,6 +168,7 @@ component Tab inherits Rectangle {
             opacity: root.data.sleeping ? 0.6 : 1;
             horizontal-stretch: 1;
         }
+        // Dormida: no usa CPU y casi nada de RAM.
         Text {
             visible: root.data.sleeping;
             text: "\u{E708}";
@@ -168,22 +209,50 @@ export component AppWindow inherits Window {
     in property <bool> can-forward;
     in property <bool> loading;
     in property <bool> bookmarked;
+    in property <bool> can-bookmark: true;
+    // Candado: "" (página propia), "https" o "http".
+    in property <string> security;
+    // Escudo de bloqueo: visible si el bloqueo está prendido; `shield-allowed` = apagado en este sitio.
+    in property <bool> shield-visible;
+    in property <bool> shield-allowed;
+    in property <string> shield-count;
+    // Zoom de la pestaña: "" a 100 %.
+    in property <string> zoom-text;
+    // Pantalla completa (F11 o un video): sin barras.
+    in property <bool> fullscreen;
+    // Buscar en la página (Ctrl+F).
+    in-out property <bool> find-visible;
+    in-out property <string> find-text;
+    in property <string> find-count;
+    // Foto de la pestaña que despierta (píxeles reales) y aviso mientras carga.
+    in property <image> snapshot;
+    in property <bool> snapshot-visible;
+    in property <string> placeholder;
     // Borde para redimensionar con el mouse (la ventana no tiene marco de Windows). En 0 cuando está maximizada.
-    out property <length> resize-border: root.win-maximized ? 0px : 5px;
+    out property <length> resize-border: root.win-maximized || root.fullscreen ? 0px : 5px;
     // Dónde empieza la página: Rust pone ahí la vista WebView2.
-    out property <length> content-top: tab-bar.height + toolbar.height;
+    out property <length> content-top: root.fullscreen ? 0px : tab-bar.height + toolbar.height + (root.find-visible ? find-bar.height : 0px);
     out property <bool> address-focused: address-input.has-focus;
     in-out property <bool> show-about;
 
     callback select-tab(int);
     callback close-tab(int);
+    callback tab-menu(int);
     callback new-tab();
     callback navigate(string);
+    callback address-escape();
     callback back();
     callback forward();
     callback reload();
     callback toggle-bookmark();
+    callback shield-clicked();
+    callback lock-clicked();
+    callback zoom-reset();
     callback open-menu();
+    callback find-changed(string);
+    callback find-next();
+    callback find-previous();
+    callback find-close();
     callback minimize();
     callback toggle-maximize();
     callback close-window();
@@ -201,9 +270,15 @@ export component AppWindow inherits Window {
         address-input.clear-focus();
     }
 
+    public function focus-find() {
+        find-input.focus();
+        find-input.select-all();
+    }
+
     VerticalLayout {
         tab-bar := Rectangle {
-            height: 40px;
+            height: root.fullscreen ? 0px : 40px;
+            visible: !root.fullscreen;
             HorizontalLayout {
                 padding-left: 6px;
                 spacing: 0px;
@@ -217,7 +292,8 @@ export component AppWindow inherits Window {
                 // Espacio para arrastrar la ventana detrás de las pestañas (doble clic: maximizar).
                 Rectangle {
                     horizontal-stretch: 1;
-                    drag := TouchArea {
+                    clip: true;
+                    TouchArea {
                         pointer-event(e) => {
                             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                                 root.start-drag();
@@ -234,6 +310,7 @@ export component AppWindow inherits Window {
                             active: i == root.active-tab;
                             select => { root.select-tab(i); }
                             close => { root.close-tab(i); }
+                            menu => { root.tab-menu(i); }
                         }
                         IconButton {
                             y: (parent.height - self.height) / 2;
@@ -259,7 +336,8 @@ export component AppWindow inherits Window {
         }
 
         toolbar := Rectangle {
-            height: 40px;
+            height: root.fullscreen ? 0px : 40px;
+            visible: !root.fullscreen;
             background: root.is-private ? Theme.toolbar-private : Theme.toolbar;
             Rectangle {
                 y: parent.height - 1px;
@@ -301,7 +379,7 @@ export component AppWindow inherits Window {
                     clicked => { root.reload(); }
                 }
                 // Dirección: píldora redondeada; con foco, borde de acento.
-                address-box := Rectangle {
+                Rectangle {
                     horizontal-stretch: 1;
                     border-radius: 16px;
                     border-width: 1px;
@@ -312,9 +390,25 @@ export component AppWindow inherits Window {
                         clicked => { root.focus-address(); }
                     }
                     HorizontalLayout {
-                        padding-left: 14px;
+                        padding-left: 12px;
                         padding-right: 2px;
                         spacing: 4px;
+                        // Candado: https gris, http con advertencia, páginas propias sin ícono.
+                        if root.security != "": Rectangle {
+                            width: 20px;
+                            Text {
+                                text: root.security == "https" ? "\u{E72E}" : "\u{E7BA}";
+                                font-family: Theme.icons;
+                                font-size: 12px;
+                                color: root.security == "https" ? Theme.muted : Theme.warning;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.lock-clicked(); }
+                            }
+                        }
                         Rectangle {
                             horizontal-stretch: 1;
                             Text {
@@ -336,13 +430,35 @@ export component AppWindow inherits Window {
                                 vertical-alignment: center;
                                 height: parent.height;
                                 accepted => { root.navigate(self.text); }
+                                key-pressed(e) => {
+                                    if e.text == Key.Escape {
+                                        root.address-escape();
+                                        return accept;
+                                    }
+                                    reject
+                                }
                             }
                         }
-                        IconButton {
+                        if root.zoom-text != "": PillButton {
+                            y: (parent.height - self.height) / 2;
+                            glyph: "\u{E71E}";
+                            text: root.zoom-text;
+                            clicked => { root.zoom-reset(); }
+                        }
+                        if root.shield-visible: PillButton {
+                            y: (parent.height - self.height) / 2;
+                            glyph: "\u{EA18}";
+                            text: root.shield-count;
+                            tint: root.shield-allowed ? Theme.warning : Theme.muted;
+                            clicked => { root.shield-clicked(); }
+                        }
+                        if !root.is-private: IconButton {
                             y: (parent.height - self.height) / 2;
                             width: 28px;
                             height: 28px;
+                            enabled: root.can-bookmark;
                             glyph: root.bookmarked ? "\u{E735}" : "\u{E734}";
+                            glyph-color: root.bookmarked ? Theme.gold : Theme.foreground;
                             clicked => { root.toggle-bookmark(); }
                         }
                     }
@@ -354,13 +470,103 @@ export component AppWindow inherits Window {
             }
         }
 
-        // Hueco de la página: lo tapa la vista WebView2 de la pestaña activa.
+        // Buscar en la página: una fila propia entre la barra y la página.
+        find-bar := Rectangle {
+            height: root.find-visible && !root.fullscreen ? 40px : 0px;
+            visible: root.find-visible && !root.fullscreen;
+            background: Theme.toolbar;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: #2A2B2E;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                padding-top: 5px;
+                padding-bottom: 5px;
+                spacing: 6px;
+                alignment: end;
+                Rectangle {
+                    width: 320px;
+                    border-radius: 15px;
+                    border-width: 1px;
+                    border-color: find-input.has-focus ? Theme.accent : transparent;
+                    background: Theme.background;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        find-input := TextInput {
+                            text <=> root.find-text;
+                            single-line: true;
+                            color: Theme.foreground;
+                            selection-background-color: Theme.accent;
+                            selection-foreground-color: Theme.background;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            edited => { root.find-changed(self.text); }
+                            key-pressed(e) => {
+                                if e.text == Key.Return {
+                                    if e.modifiers.shift { root.find-previous(); } else { root.find-next(); }
+                                    return accept;
+                                }
+                                if e.text == Key.Escape {
+                                    root.find-close();
+                                    return accept;
+                                }
+                                reject
+                            }
+                        }
+                        Text {
+                            text: root.find-count;
+                            color: Theme.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                IconButton {
+                    glyph: "\u{E70E}";
+                    glyph-size: 12px;
+                    clicked => { root.find-previous(); }
+                }
+                IconButton {
+                    glyph: "\u{E70D}";
+                    glyph-size: 12px;
+                    clicked => { root.find-next(); }
+                }
+                IconButton {
+                    glyph: "\u{E711}";
+                    glyph-size: 11px;
+                    clicked => { root.find-close(); }
+                }
+            }
+        }
+
+        // Hueco de la página: lo tapa la vista WebView2 de la pestaña activa. Mientras una pestaña despierta se ve su
+        // foto (en píxeles reales) o un aviso.
         Rectangle {
             vertical-stretch: 1;
+            clip: true;
+            if root.snapshot-visible: Image {
+                x: 0;
+                y: 0;
+                source: root.snapshot;
+                width: root.snapshot.width * 1phx;
+                height: root.snapshot.height * 1phx;
+            }
+            if !root.snapshot-visible && root.placeholder != "": Text {
+                text: root.placeholder;
+                color: Theme.muted;
+                font-size: 15px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
     }
 
-    // Atribución de Slint (licencia libre "Royalty-free 2.0"): se abre desde el menú, "Acerca de".
+    // Atribución de Slint (licencia libre "Royalty-free 2.0"): se abre desde el menú, "Acerca de Astro".
     if root.show-about: Rectangle {
         background: #000000a0;
         TouchArea {

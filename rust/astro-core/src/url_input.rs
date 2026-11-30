@@ -140,6 +140,12 @@ fn parse_ipv4_non_canonical(s: &str) -> Option<u32> {
     Some((addr | parts[dots]) as u32)
 }
 
+/// Host en minúsculas de una URL absoluta, o `None` (`BrowserTab.HostOf` de C#).
+pub fn host_of(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    u.host_str().filter(|h| !h.is_empty()).map(str::to_lowercase)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

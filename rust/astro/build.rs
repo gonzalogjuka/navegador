@@ -40,6 +40,11 @@ fn main() {
         .and_then(|p| p.parent())
         .expect("OUT_DIR fuera de target/<perfil>/build");
     fs::copy(&src, profile_dir.join("WebView2Loader.dll")).expect("copiar WebView2Loader.dll");
+
+    // La lista de bloqueo va al lado del exe, como en la versión C# (`AppContext.BaseDirectory\blocklist.txt`).
+    let blocklist = manifest.parent().unwrap().parent().unwrap().join("src").join("Navegador").join("blocklist.txt");
+    println!("cargo:rerun-if-changed={}", blocklist.display());
+    fs::copy(&blocklist, profile_dir.join("blocklist.txt")).expect("copiar blocklist.txt");
 }
 
 fn webview2_sys_version(lock: &str) -> Option<String> {

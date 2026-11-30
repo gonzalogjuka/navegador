@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["astro-core", "astro"]
+members = ["astro-core", "astro-win", "astro"]
 
 [workspace.package]
 version = "0.10.0"

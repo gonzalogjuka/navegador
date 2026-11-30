@@ -100,6 +100,33 @@
      precalienta una pestaña de repuesto). Exe de 11,9 MB.
    - Comparada con la captura de la versión C#: mismas alturas, colores y forma; faltan el candado de la dirección y
      el botón del traductor (etapas 4 y 5).
+8. **Etapa 4: el navegador completo** (29/11), con las mismas reglas que C#:
+   - `astro/src/browser.rs` (pestañas, navegación, eventos), `hibernate.rs` (reloj de 1 s, medición, hibernación,
+     fotos, sesión), `chrome.rs` (barra, buscar, zoom, permisos, menús, borrar datos), `window.rs` (ventanas normal y
+     privadas, atajos desde la barra, pedidos de otros arranques), `menu.rs` (menús nativos en modo oscuro con
+     `SetPreferredAppMode` de uxtheme), `wv.rs` (ayudas de WebView2), `services.rs` (estado compartido).
+   - Pestañas: vivas, suspendidas y descartadas con `astro-core::hibernation` (bajar memoria al perder el foco,
+     suspender, descartar por inactividad y por tope de RAM; "hacer lugar" antes de cargar otro sitio con lo aprendido
+     en `PageCosts`; nunca se descarta una pestaña con algo escrito sin enviar). Foto JPEG de la pestaña activa (2 s
+     después de cargar y cada 20 s); al despertar se ve la foto hasta que la página carga y recupera el scroll.
+     Sesión en `session.json` (las pestañas vuelven descartadas, con la foto de la activa antes de crear el motor).
+   - Bloqueo con la lista `blocklist.txt` (403 a los rastreadores salvo el propio sitio o sitios permitidos con el
+     escudo), HTTPS primero con vuelta a http si falla o redirige, notificaciones negadas, seguridad de cada vista
+     (`Harden`), permisos del sitio desde el candado (y aviso si el micrófono o la cámara quedaron bloqueados).
+   - Buscar en la página (fila propia: nada de Slint se dibuja encima de WebView2), zoom por los pasos de Chrome,
+     pantalla completa (F11 y videos), imprimir, descargas, Ctrl+Shift+T, Ctrl+1..9, menú principal (memoria,
+     favoritos, historial…), menú de cada pestaña (recargar, duplicar, dormir, cerrar las demás).
+   - Ventana privada (Ctrl+Shift+N): InPrivate con perfil propio por tanda, sin log ni historial; al cerrar la
+     última se borra el perfil. Motor de repuesto. Recuperación si se cae el proceso de WebView2.
+   - `astro-win` (crate nuevo): instancia única compatible con la de C# (mismo mutex y pipe por carpeta de datos), y
+     `--register-default`/`--unregister-default` con las mismas claves de HKCU; medición de memoria y CPU por proceso.
+   - Prueba oculta (`--automation`): HTTPS primero (`http://example.org` terminó en https), buscar ("1 de 1"), zoom,
+     menú (anotado, no se abre), muestra de memoria (240 MB con WebView2), dormir y despertar con foto (tomó el motor
+     de repuesto), sesión guardada, ventana privada y cierre sin dejar el perfil privado. Probado aparte: página con
+     rastreadores → 1 bloqueado; segundo arranque con otra dirección → la abre el primero y sale en 24 ms.
+   - Diferencia con C#: WebView2 da el índice de la coincidencia activa desde 1; C# le suma 1 y mostraría "2 de 1".
+   - Falta para igualar del todo: íconos de los sitios en las pestañas (hoy un globo), ícono de la ventana, y el
+     archivo de pasos de `--automation` de C# (punto 10).
 
 ## Compilar
 ```
@@ -115,10 +142,9 @@ enlace, la salida de fondo es instalar Visual Studio Build Tools (pide administr
 ## Próximos pasos (plan por etapas)
 1. ~~Que el spike compile y abra; medir memoria~~ (hecho, punto 5).
 2. ~~Portar `Navegador.Core` a `astro-core`~~ (hecho, punto 6).
-3. ~~Ventana~~ (hecho con Slint, punto 7). Falta: menús en modo oscuro, ícono de la ventana, buscar en la página.
-4. Pestañas WebView2 con todo lo de la 0.9.3: dormir/descartar, tope de RAM, fotos, sesión, bloqueo, HTTPS primero,
-   permisos, buscar, zoom, descargas, imprimir, ventana privada, una sola instancia, navegador predeterminado, motor de
-   repuesto, barra de carga.
+3. ~~Ventana~~ (hecho con Slint, punto 7).
+4. ~~Pestañas WebView2 con todo lo de la 0.9.3~~ (hecho, punto 8). Pendiente menor: íconos de los sitios, ícono de la
+   ventana.
 5. API local (WebSocket) y MCP; modo reunión con el `astro-voz.exe` de C#.
 6. **Ventana de Ajustes por secciones** (como la de C# 0.10.0, que reemplaza abrir `settings.json` en el Bloc de
    notas): mismas secciones y textos que la versión C# (general e inicio, búsqueda, privacidad y bloqueo, rendimiento y

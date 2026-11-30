@@ -296,9 +296,12 @@ name = "astro"
 version = "0.10.0"
 dependencies = [
  "astro-core",
+ "astro-win",
  "chrono",
+ "serde_json",
  "slint",
  "slint-build",
+ "url",
  "webview2-com",
  "windows",
  "windows-core",
@@ -318,6 +321,16 @@ dependencies = [
  "sha2",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "astro-win"
+version = "0.10.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows",
 ]
 
 [[package]]
